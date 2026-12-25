@@ -39,6 +39,10 @@ try
     builder.Services.AddScoped<IAppLogger, AppLogger>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddSingleton<UserValidator>();
+    builder.Services.AddSingleton<FacilityValidator>();
+    builder.Services.AddScoped<WorkspaceService>();
+    builder.Services.AddSingleton<ConnectionValidator>();
+    builder.Services.AddScoped<ConnectionService>();
 
     builder.Services
         .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

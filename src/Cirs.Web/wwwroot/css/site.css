@@ -346,3 +346,10 @@ code { background: #eef2f8; padding: .1rem .4rem; border-radius: 4px; }
     .cta-inner { padding: 1.75rem 1.5rem; }
     .section, .band-dark { padding: 3rem 0; }
 }
+
+/* Workspace and facility screens */
+.table-wrap { overflow-x: auto; margin-bottom: 1.25rem; }
+.data-table { width: 100%; border-collapse: collapse; }
+.data-table th, .data-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #dbe2ee; }
+.data-table input[type="number"] { width: 6rem; padding: .35rem; }
+.form-field select { width: 100%; padding: .65rem; border: 1px solid #cdd6e6; border-radius: 10px; }

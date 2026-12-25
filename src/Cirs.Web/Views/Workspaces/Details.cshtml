@@ -1,0 +1,38 @@
+@model WorkspacePage
+@{ ViewData["Title"] = Model.Workspace.Name; }
+
+<h1>@Model.Workspace.Name</h1>
+<p><a asp-controller="Connections" asp-action="Index" asp-route-workspaceId="@Model.Workspace.Id">Connections</a></p>
+@if (Model.CanEdit)
+{
+    <p><a class="button" asp-action="Facility" asp-route-workspaceId="@Model.Workspace.Id">Add facility</a></p>
+}
+
+<div class="table-wrap">
+    <table class="data-table">
+        <tr><th>Name</th><th>Type</th><th>Town</th><th>Criticality</th><th>State</th><th></th></tr>
+        @foreach (var item in Model.Facilities)
+        {
+            <tr>
+                <td>@item.Name</td><td>@item.Type</td><td>@item.Town</td><td>@item.Criticality</td>
+                <td>@(item.IsOnline ? "Online" : "Offline")</td>
+                <td>
+                    @if (Model.CanEdit)
+                    {
+                        <a asp-action="Facility" asp-route-workspaceId="@Model.Workspace.Id" asp-route-id="@item.Id">Edit</a>
+                        <form asp-action="DeleteFacility" asp-route-workspaceId="@Model.Workspace.Id" asp-route-id="@item.Id" method="post" class="inline-form">
+                            <button type="submit">Delete</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </table>
+</div>
+
+@if (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value == Model.Workspace.OwnerId.ToString())
+{
+    <form asp-action="Delete" asp-route-id="@Model.Workspace.Id" method="post" onsubmit="return confirm('Delete this workspace and everything in it?')">
+        <button type="submit">Delete workspace</button>
+    </form>
+}

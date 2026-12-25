@@ -18,6 +18,7 @@
                 <a asp-controller="Home" asp-action="Index">Home</a>
                 @if (User.Identity?.IsAuthenticated == true)
                 {
+                    <a asp-controller="Workspaces" asp-action="Index">Workspaces</a>
                     <a asp-controller="Account" asp-action="Profile">Profile</a>
                     <span class="nav-user">@User.Identity.Name</span>
                     <form asp-controller="Account" asp-action="Logout" method="post" class="inline-form">

@@ -1,0 +1,17 @@
+@model List<Cirs.Web.Models.Workspace>
+@{ ViewData["Title"] = "Workspaces"; }
+
+<h1>Your workspaces</h1>
+<partial name="_FormErrors" />
+
+<form asp-action="Create" method="post" novalidate>
+    <partial name="_FormField" model='new FormFieldModel { Name = "name", Label = "New workspace name", Required = true, Help = "For example: River District." }' />
+    <button type="submit" class="btn btn-primary">Create workspace</button>
+</form>
+
+<ul>
+    @foreach (var workspace in Model)
+    {
+        <li><a asp-action="Details" asp-route-id="@workspace.Id">@workspace.Name</a></li>
+    }
+</ul>

@@ -1,0 +1,63 @@
+@model FacilityPage
+@{
+    ViewData["Title"] = Model.Form.Id == 0 ? "Add facility" : "Edit facility";
+    FormFieldModel Field(string name, string label, object value, string help, string type = "text") =>
+        new() { Name = "Form." + name, Label = label, Value = value.ToString(), Help = help, InputType = type, Required = true };
+}
+
+<h1>@ViewData["Title"]</h1>
+<partial name="_FormErrors" />
+
+<form asp-action="Facility" asp-route-workspaceId="@Model.WorkspaceId" method="post" novalidate>
+    <input type="hidden" name="Form.Id" value="@Model.Form.Id" />
+    <input type="hidden" name="Form.Version" value="@Model.Form.Version" />
+
+    <partial name="_FormField" model='Field("Name", "Name", Model.Form.Name, "Unique within this workspace.")' />
+
+    <div class="form-field">
+        <label for="type">Type</label>
+        <select id="type" name="Form.FacilityTypeId">
+            @foreach (var type in Model.Types)
+            {
+                <option value="@type.Id" selected="@(type.Id == Model.Form.FacilityTypeId)">@type.Name</option>
+            }
+        </select>
+        <div class="field-error"><span asp-validation-for="Form.FacilityTypeId"></span></div>
+    </div>
+
+    <partial name="_FormField" model='Field("Town", "Town", Model.Form.Town, "Type a new name to create a town. Existing: " + string.Join(", ", Model.Towns))' />
+    <partial name="_FormField" model='Field("Capacity", "Capacity", Model.Form.Capacity, "Zero or more.", "number")' />
+    <partial name="_FormField" model='Field("Criticality", "Criticality", Model.Form.Criticality, "0 to 100.", "number")' />
+
+    <div class="form-check">
+        <input type="checkbox" id="online" name="Form.IsOnline" value="true" checked="@Model.Form.IsOnline" />
+        <label for="online">Online at the start</label>
+    </div>
+
+    <h2>Services</h2>
+    <p class="field-help">For a new facility, leave every box at 0 to use the usual values for its type.</p>
+    <div class="table-wrap">
+        <table class="data-table">
+            <tr><th>Service</th><th>Supplies</th><th>Needs</th><th>Backup</th></tr>
+            @for (var i = 0; i < Model.Form.Services.Count; i++)
+            {
+                var row = Model.Form.Services[i];
+                <tr>
+                    <td>
+                        @row.Label
+                        <input type="hidden" name="Form.Services[@i].ServiceId" value="@row.ServiceId" />
+                        <input type="hidden" name="Form.Services[@i].Label" value="@row.Label" />
+                    </td>
+                    <td><input type="number" min="0" name="Form.Services[@i].Supply" value="@row.Supply" /></td>
+                    <td><input type="number" min="0" name="Form.Services[@i].Demand" value="@row.Demand" /></td>
+                    <td><input type="number" min="0" name="Form.Services[@i].Backup" value="@row.Backup" /></td>
+                </tr>
+            }
+        </table>
+    </div>
+
+    <div class="field-error"><span asp-validation-for="Form.Services"></span></div>
+
+    <button type="submit" class="btn btn-primary">Save facility</button>
+    <a asp-action="Details" asp-route-id="@Model.WorkspaceId">Cancel</a>
+</form>

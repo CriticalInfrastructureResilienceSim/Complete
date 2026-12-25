@@ -1,0 +1,108 @@
+@model ConnectionPage
+@{
+    ViewData["Title"] = "Connections";
+    var id = Model.Workspace.Id;
+}
+
+<h1>@Model.Workspace.Name: connections</h1>
+<p><a asp-controller="Workspaces" asp-action="Details" asp-route-id="@id">Back to facilities</a></p>
+<partial name="_FormErrors" />
+
+<h2>Who supplies whom</h2>
+@if (Model.CanEdit)
+{
+    <form asp-action="AddDependency" asp-route-workspaceId="@id" method="post">
+        <div class="form-field"><label>Supplier <select name="SupplierId">
+            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
+        </select></label></div>
+        <div class="form-field"><label>Consumer <select name="ConsumerId">
+            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
+        </select></label></div>
+        <div class="form-field"><label>Service <select name="ServiceId">
+            @foreach (var service in Model.Services) { <option value="@service.Id">@service.Name (@service.Unit)</option> }
+        </select></label></div>
+        <div class="form-field"><label>Amount <input type="number" name="Amount" min="1" required /></label></div>
+        <input type="hidden" name="IsActive" value="true" />
+        <button type="submit" class="btn btn-primary">Add supply connection</button>
+    </form>
+}
+
+<div class="table-wrap">
+    <table class="data-table">
+        <tr><th>Supplier</th><th>Consumer</th><th>Service</th><th>Amount and state</th><th></th></tr>
+        @foreach (var row in Model.Dependencies)
+        {
+            <tr>
+                <td>@row.Supplier</td><td>@row.Consumer</td><td>@row.Service</td>
+                @if (Model.CanEdit)
+                {
+                    <td>
+                        <form asp-action="UpdateDependency" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
+                            <input type="number" name="amount" min="1" value="@row.Amount" aria-label="Amount" />
+                            <label><input type="checkbox" name="isActive" value="true" checked="@row.IsActive" /> Active</label>
+                            <button type="submit">Save</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form asp-action="DeleteDependency" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
+                            <button type="submit">Delete</button>
+                        </form>
+                    </td>
+                }
+                else
+                {
+                    <td>@row.Amount, @(row.IsActive ? "active" : "inactive")</td><td></td>
+                }
+            </tr>
+        }
+    </table>
+</div>
+
+<h2>Roads and cables</h2>
+@if (Model.CanEdit)
+{
+    <form asp-action="AddLink" asp-route-workspaceId="@id" method="post">
+        <div class="form-field"><label>First site <select name="SiteAId">
+            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
+        </select></label></div>
+        <div class="form-field"><label>Second site <select name="SiteBId">
+            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
+        </select></label></div>
+        <div class="form-field"><label>Distance <input type="number" name="Distance" min="1" required /></label></div>
+        <div class="form-field"><label>Repair cost <input type="number" name="RepairCost" min="0" required /></label></div>
+        <input type="hidden" name="IsOpen" value="true" />
+        <button type="submit" class="btn btn-primary">Add physical link</button>
+    </form>
+}
+
+<div class="table-wrap">
+    <table class="data-table">
+        <tr><th>Between</th><th>And</th><th>Distance, repair cost and state</th><th></th></tr>
+        @foreach (var row in Model.Links)
+        {
+            <tr>
+                <td>@row.SiteA</td><td>@row.SiteB</td>
+                @if (Model.CanEdit)
+                {
+                    <td>
+                        <form asp-action="UpdateLink" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
+                            <input type="number" name="distance" min="1" value="@row.Distance" aria-label="Distance" />
+                            <input type="number" name="repairCost" min="0" value="@row.RepairCost" aria-label="Repair cost" />
+                            <label><input type="checkbox" name="isOpen" value="true" checked="@row.IsOpen" /> Open</label>
+                            <button type="submit">Save</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form asp-action="DeleteLink" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
+                            <button type="submit">Delete</button>
+                        </form>
+                    </td>
+                }
+                else
+                {
+                    <td>@row.Distance, @row.RepairCost, @(row.IsOpen ? "open" : "closed")</td><td></td>
+                }
+            </tr>
+        }
+    </table>
+</div>

@@ -20,6 +20,9 @@ All data is synthetic.
 Empty on purpose (filled later): Facility CRUD (`Views/Facilities`, `Models/Facility`, controller, service, validator),
 `Cirs.Core` (`DataStructures`, `Graphs`, `Simulation`), `Data/Migrations`.
 
+Workspaces and facility create, edit and delete are in place. After pulling, run `docs/database/schema.sql`
+again to add the new tables and default types.
+
 ## Folder structure
 
 ```

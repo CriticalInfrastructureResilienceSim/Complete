@@ -1,0 +1,2354 @@
+From ca1748048b53e2589cb46bda647590bb002992f5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:00:09 +0000
+Subject: [PATCH 1/4] Add hand-built data structures to Cirs.Core with tests
+
+---
+ src/Cirs.Core/DataStructures/.gitkeep         |   0
+ src/Cirs.Core/DataStructures/ArrayStack.cs    |  26 +++
+ .../DataStructures/BinarySearchTree.cs        | 138 ++++++++++++++++
+ src/Cirs.Core/DataStructures/CircularQueue.cs |  43 +++++
+ src/Cirs.Core/DataStructures/DynamicArray.cs  |  63 ++++++++
+ src/Cirs.Core/DataStructures/HashTable.cs     |  85 ++++++++++
+ src/Cirs.Core/DataStructures/LinkedQueue.cs   |  40 +++++
+ .../DataStructures/SinglyLinkedList.cs        |  49 ++++++
+ src/Cirs.Core/DataStructures/Timeline.cs      |  56 +++++++
+ tests/Cirs.Tests/DataStructureTests.cs        | 149 ++++++++++++++++++
+ 10 files changed, 649 insertions(+)
+ delete mode 100644 src/Cirs.Core/DataStructures/.gitkeep
+ create mode 100644 src/Cirs.Core/DataStructures/ArrayStack.cs
+ create mode 100644 src/Cirs.Core/DataStructures/BinarySearchTree.cs
+ create mode 100644 src/Cirs.Core/DataStructures/CircularQueue.cs
+ create mode 100644 src/Cirs.Core/DataStructures/DynamicArray.cs
+ create mode 100644 src/Cirs.Core/DataStructures/HashTable.cs
+ create mode 100644 src/Cirs.Core/DataStructures/LinkedQueue.cs
+ create mode 100644 src/Cirs.Core/DataStructures/SinglyLinkedList.cs
+ create mode 100644 src/Cirs.Core/DataStructures/Timeline.cs
+ create mode 100644 tests/Cirs.Tests/DataStructureTests.cs
+
+diff --git a/src/Cirs.Core/DataStructures/.gitkeep b/src/Cirs.Core/DataStructures/.gitkeep
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/src/Cirs.Core/DataStructures/ArrayStack.cs b/src/Cirs.Core/DataStructures/ArrayStack.cs
+new file mode 100644
+index 0000000..6e957e1
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/ArrayStack.cs
+@@ -0,0 +1,26 @@
++namespace Cirs.Core.DataStructures;
++
++// Last in, first out. Used by DFS and by undo/redo.
++// Push is O(1) amortized and pop is O(1).
++public class ArrayStack<T>
++{
++    private readonly DynamicArray<T> _items = new();
++
++    public int Count => _items.Count;
++    public bool IsEmpty => Count == 0;
++
++    public void Push(T value) => _items.Add(value);
++
++    public T Pop()
++    {
++        var value = Peek();
++        _items.RemoveAt(_items.Count - 1);
++        return value;
++    }
++
++    public T Peek() => !IsEmpty
++        ? _items[_items.Count - 1]
++        : throw new InvalidOperationException("The stack is empty.");
++
++    public void Clear() => _items.Clear();
++}
+diff --git a/src/Cirs.Core/DataStructures/BinarySearchTree.cs b/src/Cirs.Core/DataStructures/BinarySearchTree.cs
+new file mode 100644
+index 0000000..db12e32
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/BinarySearchTree.cs
+@@ -0,0 +1,138 @@
++namespace Cirs.Core.DataStructures;
++
++// Keeps IDs in order so we can answer range queries.
++// Operations take O(h), where h is the height. The tree is not balanced,
++// so IDs inserted in sorted order make h equal to n.
++public class BinarySearchTree<TValue>
++{
++    private class Node
++    {
++        public int Key;
++        public TValue Value;
++        public Node? Parent;
++        public Node? Left;
++        public Node? Right;
++        public Node(int key, TValue value, Node? parent) { Key = key; Value = value; Parent = parent; }
++    }
++
++    private Node? _root;
++
++    public int Count { get; private set; }
++
++    // Returns false if the key is already there.
++    public bool Insert(int key, TValue value)
++    {
++        Node? parent = null;
++        var node = _root;
++        while (node != null)
++        {
++            if (key == node.Key) return false;
++            parent = node;
++            node = key < node.Key ? node.Left : node.Right;
++        }
++
++        var added = new Node(key, value, parent);
++        if (parent == null) _root = added;
++        else if (key < parent.Key) parent.Left = added;
++        else parent.Right = added;
++
++        Count++;
++        return true;
++    }
++
++    public bool TryGet(int key, out TValue value)
++    {
++        var node = Find(key);
++        value = node != null ? node.Value : default!;
++        return node != null;
++    }
++
++    public bool Delete(int key)
++    {
++        var node = Find(key);
++        if (node == null) return false;
++
++        // With two children, copy the next larger node here and remove that one instead.
++        if (node.Left != null && node.Right != null)
++        {
++            var next = Leftmost(node.Right);
++            node.Key = next.Key;
++            node.Value = next.Value;
++            node = next;
++        }
++
++        // The node now has at most one child, which takes its place.
++        var child = node.Left ?? node.Right;
++        if (child != null) child.Parent = node.Parent;
++
++        if (node.Parent == null) _root = child;
++        else if (node.Parent.Left == node) node.Parent.Left = child;
++        else node.Parent.Right = child;
++
++        Count--;
++        return true;
++    }
++
++    public int? MinKey() => _root == null ? null : Leftmost(_root).Key;
++
++    public int? MaxKey()
++    {
++        var node = _root;
++        while (node?.Right != null) node = node.Right;
++        return node?.Key;
++    }
++
++    // The next larger key after the given one, or null if there is none.
++    public int? Successor(int key)
++    {
++        int? best = null;
++        var node = _root;
++        while (node != null)
++        {
++            if (node.Key > key)
++            {
++                best = node.Key;
++                node = node.Left;
++            }
++            else node = node.Right;
++        }
++        return best;
++    }
++
++    // All values with low <= key <= high, in key order. O(h + k) for k results.
++    public DynamicArray<TValue> Range(int low, int high)
++    {
++        var result = new DynamicArray<TValue>();
++        Collect(_root, low, high, result);
++        return result;
++    }
++
++    public DynamicArray<TValue> InOrder() => Range(int.MinValue, int.MaxValue);
++
++    public int Height() => Height(_root);
++
++    private static void Collect(Node? node, int low, int high, DynamicArray<TValue> result)
++    {
++        if (node == null) return;
++        if (node.Key > low) Collect(node.Left, low, high, result);
++        if (node.Key >= low && node.Key <= high) result.Add(node.Value);
++        if (node.Key < high) Collect(node.Right, low, high, result);
++    }
++
++    private static int Height(Node? node) =>
++        node == null ? 0 : 1 + Math.Max(Height(node.Left), Height(node.Right));
++
++    private Node? Find(int key)
++    {
++        var node = _root;
++        while (node != null && node.Key != key)
++            node = key < node.Key ? node.Left : node.Right;
++        return node;
++    }
++
++    private static Node Leftmost(Node node)
++    {
++        while (node.Left != null) node = node.Left;
++        return node;
++    }
++}
+diff --git a/src/Cirs.Core/DataStructures/CircularQueue.cs b/src/Cirs.Core/DataStructures/CircularQueue.cs
+new file mode 100644
+index 0000000..294d2c4
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/CircularQueue.cs
+@@ -0,0 +1,43 @@
++namespace Cirs.Core.DataStructures;
++
++// A fixed size queue for repair requests. The indexes wrap around the array.
++// When it is full, TryEnqueue says so instead of overwriting a request.
++public class CircularQueue<T>
++{
++    private readonly T[] _items;
++    private int _front;
++
++    public CircularQueue(int capacity)
++    {
++        if (capacity < 1) throw new ArgumentOutOfRangeException(nameof(capacity));
++        _items = new T[capacity];
++    }
++
++    public int Count { get; private set; }
++    public int Capacity => _items.Length;
++    public bool IsEmpty => Count == 0;
++    public bool IsFull => Count == _items.Length;
++
++    public bool TryEnqueue(T value)
++    {
++        if (IsFull) return false;
++        _items[(_front + Count) % _items.Length] = value;
++        Count++;
++        return true;
++    }
++
++    public bool TryDequeue(out T value)
++    {
++        if (IsEmpty)
++        {
++            value = default!;
++            return false;
++        }
++
++        value = _items[_front];
++        _items[_front] = default!;
++        _front = (_front + 1) % _items.Length;
++        Count--;
++        return true;
++    }
++}
+diff --git a/src/Cirs.Core/DataStructures/DynamicArray.cs b/src/Cirs.Core/DataStructures/DynamicArray.cs
+new file mode 100644
+index 0000000..b57c0ca
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/DynamicArray.cs
+@@ -0,0 +1,63 @@
++using System.Collections;
++
++namespace Cirs.Core.DataStructures;
++
++// A growing list kept in a raw array. When the array fills up we double it.
++// Get/set by index is O(1), adding at the end is O(1) amortized.
++public class DynamicArray<T> : IEnumerable<T>
++{
++    private T[] _items;
++
++    public DynamicArray(int capacity = 4)
++    {
++        _items = new T[capacity < 1 ? 1 : capacity];
++    }
++
++    public int Count { get; private set; }
++    public int Capacity => _items.Length;
++
++    public T this[int index]
++    {
++        get { CheckIndex(index); return _items[index]; }
++        set { CheckIndex(index); _items[index] = value; }
++    }
++
++    public void Add(T item)
++    {
++        if (Count == _items.Length) Grow();
++        _items[Count++] = item;
++    }
++
++    // Shifts everything after the index one step left, so it is O(n).
++    public void RemoveAt(int index)
++    {
++        CheckIndex(index);
++        for (int i = index; i < Count - 1; i++) _items[i] = _items[i + 1];
++        _items[--Count] = default!;
++    }
++
++    public void Clear()
++    {
++        for (int i = 0; i < Count; i++) _items[i] = default!;
++        Count = 0;
++    }
++
++    private void Grow()
++    {
++        var bigger = new T[_items.Length * 2];
++        for (int i = 0; i < Count; i++) bigger[i] = _items[i];
++        _items = bigger;
++    }
++
++    private void CheckIndex(int index)
++    {
++        if (index < 0 || index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
++    }
++
++    public IEnumerator<T> GetEnumerator()
++    {
++        for (int i = 0; i < Count; i++) yield return _items[i];
++    }
++
++    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
++}
+diff --git a/src/Cirs.Core/DataStructures/HashTable.cs b/src/Cirs.Core/DataStructures/HashTable.cs
+new file mode 100644
+index 0000000..9e6bd50
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/HashTable.cs
+@@ -0,0 +1,85 @@
++namespace Cirs.Core.DataStructures;
++
++// Finds a record by its integer ID. Collisions are chained in linked lists.
++// Lookup is O(1) on average and O(n) if every key lands in one bucket.
++public class HashTable<TValue>
++{
++    private record Entry(int Key, TValue Value);
++
++    private SinglyLinkedList<Entry>[] _buckets;
++
++    public HashTable(int size = 7)
++    {
++        _buckets = CreateBuckets(NextPrime(size));
++    }
++
++    public int Count { get; private set; }
++    public int BucketCount => _buckets.Length;
++
++    // Returns false if the key is already there.
++    public bool Add(int key, TValue value)
++    {
++        if (ContainsKey(key)) return false;
++
++        // Grow once there would be more records than buckets.
++        if (Count + 1 > _buckets.Length) Resize(NextPrime(_buckets.Length * 2));
++
++        _buckets[IndexFor(key)].AddFirst(new Entry(key, value));
++        Count++;
++        return true;
++    }
++
++    public bool TryGet(int key, out TValue value)
++    {
++        foreach (var entry in _buckets[IndexFor(key)])
++        {
++            if (entry.Key != key) continue;
++            value = entry.Value;
++            return true;
++        }
++        value = default!;
++        return false;
++    }
++
++    public bool ContainsKey(int key) => TryGet(key, out _);
++
++    public bool Remove(int key)
++    {
++        if (!_buckets[IndexFor(key)].Remove(e => e.Key == key)) return false;
++        Count--;
++        return true;
++    }
++
++    // The extra step keeps the index positive for negative keys.
++    private int IndexFor(int key) => (key % _buckets.Length + _buckets.Length) % _buckets.Length;
++
++    private void Resize(int size)
++    {
++        var old = _buckets;
++        _buckets = CreateBuckets(size);
++        foreach (var bucket in old)
++            foreach (var entry in bucket)
++                _buckets[IndexFor(entry.Key)].AddFirst(entry);
++    }
++
++    private static SinglyLinkedList<Entry>[] CreateBuckets(int size)
++    {
++        var buckets = new SinglyLinkedList<Entry>[size];
++        for (int i = 0; i < size; i++) buckets[i] = new SinglyLinkedList<Entry>();
++        return buckets;
++    }
++
++    private static int NextPrime(int n)
++    {
++        if (n < 2) n = 2;
++        while (!IsPrime(n)) n++;
++        return n;
++    }
++
++    private static bool IsPrime(int n)
++    {
++        for (int d = 2; d * d <= n; d++)
++            if (n % d == 0) return false;
++        return true;
++    }
++}
+diff --git a/src/Cirs.Core/DataStructures/LinkedQueue.cs b/src/Cirs.Core/DataStructures/LinkedQueue.cs
+new file mode 100644
+index 0000000..79d858f
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/LinkedQueue.cs
+@@ -0,0 +1,40 @@
++namespace Cirs.Core.DataStructures;
++
++// First in, first out. Used by BFS and for waiting events. Both ends are O(1).
++public class LinkedQueue<T>
++{
++    private class Node
++    {
++        public T Value;
++        public Node? Next;
++        public Node(T value) { Value = value; }
++    }
++
++    private Node? _head;
++    private Node? _tail;
++
++    public int Count { get; private set; }
++    public bool IsEmpty => Count == 0;
++
++    public void Enqueue(T value)
++    {
++        var node = new Node(value);
++        if (_tail == null) _head = node;
++        else _tail.Next = node;
++        _tail = node;
++        Count++;
++    }
++
++    public T Dequeue()
++    {
++        var value = Peek();
++        _head = _head!.Next;
++        if (_head == null) _tail = null;
++        Count--;
++        return value;
++    }
++
++    public T Peek() => _head != null
++        ? _head.Value
++        : throw new InvalidOperationException("The queue is empty.");
++}
+diff --git a/src/Cirs.Core/DataStructures/SinglyLinkedList.cs b/src/Cirs.Core/DataStructures/SinglyLinkedList.cs
+new file mode 100644
+index 0000000..55585f8
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/SinglyLinkedList.cs
+@@ -0,0 +1,49 @@
++using System.Collections;
++
++namespace Cirs.Core.DataStructures;
++
++// Used for graph neighbours and hash buckets.
++// New items go at the head (O(1)). Searching and removing are O(n).
++public class SinglyLinkedList<T> : IEnumerable<T>
++{
++    private class Node
++    {
++        public T Value;
++        public Node? Next;
++        public Node(T value, Node? next) { Value = value; Next = next; }
++    }
++
++    private Node? _head;
++
++    public int Count { get; private set; }
++
++    public void AddFirst(T value)
++    {
++        _head = new Node(value, _head);
++        Count++;
++    }
++
++    // Removes the first item that matches. Returns false if nothing matched.
++    public bool Remove(Predicate<T> match)
++    {
++        Node? previous = null;
++        for (var node = _head; node != null; previous = node, node = node.Next)
++        {
++            if (!match(node.Value)) continue;
++
++            if (previous == null) _head = node.Next;
++            else previous.Next = node.Next;
++
++            Count--;
++            return true;
++        }
++        return false;
++    }
++
++    public IEnumerator<T> GetEnumerator()
++    {
++        for (var node = _head; node != null; node = node.Next) yield return node.Value;
++    }
++
++    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
++}
+diff --git a/src/Cirs.Core/DataStructures/Timeline.cs b/src/Cirs.Core/DataStructures/Timeline.cs
+new file mode 100644
+index 0000000..d2cbead
+--- /dev/null
++++ b/src/Cirs.Core/DataStructures/Timeline.cs
+@@ -0,0 +1,56 @@
++namespace Cirs.Core.DataStructures;
++
++// A doubly linked list with a "current" pointer, used to step through
++// simulation events forwards and backwards. Every step is O(1).
++public class Timeline<T>
++{
++    private class Node
++    {
++        public T Value;
++        public Node? Previous;
++        public Node? Next;
++        public Node(T value) { Value = value; }
++    }
++
++    private Node? _head;
++    private Node? _tail;
++    private Node? _current;
++
++    public int Count { get; private set; }
++
++    public T Current => _current != null
++        ? _current.Value
++        : throw new InvalidOperationException("The timeline is empty.");
++
++    public void Add(T value)
++    {
++        var node = new Node(value);
++        if (_tail == null)
++        {
++            _head = _tail = _current = node;
++        }
++        else
++        {
++            node.Previous = _tail;
++            _tail.Next = node;
++            _tail = node;
++        }
++        Count++;
++    }
++
++    public bool MoveNext()
++    {
++        if (_current?.Next == null) return false;
++        _current = _current.Next;
++        return true;
++    }
++
++    public bool MovePrevious()
++    {
++        if (_current?.Previous == null) return false;
++        _current = _current.Previous;
++        return true;
++    }
++
++    public void Rewind() => _current = _head;
++}
+diff --git a/tests/Cirs.Tests/DataStructureTests.cs b/tests/Cirs.Tests/DataStructureTests.cs
+new file mode 100644
+index 0000000..ada1572
+--- /dev/null
++++ b/tests/Cirs.Tests/DataStructureTests.cs
+@@ -0,0 +1,149 @@
++using Cirs.Core.DataStructures;
++
++namespace Cirs.Tests;
++
++public class DataStructureTests
++{
++    [Fact]
++    public void DynamicArray_GrowsAndRemoves()
++    {
++        var array = new DynamicArray<int>(1);
++        for (int i = 0; i < 20; i++) array.Add(i);
++        array.RemoveAt(0);
++
++        Assert.Equal(19, array.Count);
++        Assert.Equal(1, array[0]);
++        Assert.Equal(19, array[18]);
++        Assert.Throws<ArgumentOutOfRangeException>(() => array[19]);
++    }
++
++    [Fact]
++    public void SinglyLinkedList_AddsAtHeadAndRemoves()
++    {
++        var list = new SinglyLinkedList<int>();
++        list.AddFirst(1);
++        list.AddFirst(2);
++        list.AddFirst(3);
++
++        Assert.True(list.Remove(x => x == 2));
++        Assert.False(list.Remove(x => x == 9));
++        Assert.Equal(new[] { 3, 1 }, list);
++    }
++
++    [Fact]
++    public void Timeline_StepsBothWays()
++    {
++        var timeline = new Timeline<string>();
++        timeline.Add("a");
++        timeline.Add("b");
++
++        Assert.False(timeline.MovePrevious());
++        Assert.True(timeline.MoveNext());
++        Assert.Equal("b", timeline.Current);
++        Assert.False(timeline.MoveNext());
++        Assert.True(timeline.MovePrevious());
++        Assert.Equal("a", timeline.Current);
++    }
++
++    [Fact]
++    public void LinkedQueue_KeepsOrderAfterEmptying()
++    {
++        var queue = new LinkedQueue<int>();
++        queue.Enqueue(1);
++        Assert.Equal(1, queue.Dequeue());
++        queue.Enqueue(2);
++        queue.Enqueue(3);
++
++        Assert.Equal(2, queue.Dequeue());
++        Assert.Equal(3, queue.Dequeue());
++        Assert.Throws<InvalidOperationException>(() => queue.Dequeue());
++    }
++
++    [Fact]
++    public void CircularQueue_WrapsAroundAndRejectsWhenFull()
++    {
++        var queue = new CircularQueue<int>(2);
++        Assert.True(queue.TryEnqueue(1));
++        Assert.True(queue.TryEnqueue(2));
++        Assert.False(queue.TryEnqueue(3));
++
++        Assert.True(queue.TryDequeue(out var first));
++        Assert.True(queue.TryEnqueue(3));
++        Assert.True(queue.TryDequeue(out var second));
++        Assert.True(queue.TryDequeue(out var third));
++
++        Assert.Equal(new[] { 1, 2, 3 }, new[] { first, second, third });
++        Assert.False(queue.TryDequeue(out _));
++    }
++
++    [Fact]
++    public void ArrayStack_PopsNewestFirst()
++    {
++        var stack = new ArrayStack<int>();
++        stack.Push(1);
++        stack.Push(2);
++
++        Assert.Equal(2, stack.Pop());
++        Assert.Equal(1, stack.Pop());
++        Assert.Throws<InvalidOperationException>(() => stack.Pop());
++    }
++
++    [Fact]
++    public void HashTable_HandlesCollisionsDuplicatesAndResizing()
++    {
++        var table = new HashTable<string>(7);
++        Assert.True(table.Add(20, "pump"));
++        Assert.True(table.Add(27, "tower"));
++        Assert.False(table.Add(20, "copy"));
++        for (int i = 100; i < 130; i++) table.Add(i, "x");
++
++        Assert.True(table.BucketCount > 7);
++        Assert.True(table.TryGet(27, out var found));
++        Assert.Equal("tower", found);
++        Assert.True(table.Remove(20));
++        Assert.False(table.ContainsKey(20));
++        Assert.Equal(31, table.Count);
++    }
++
++    [Fact]
++    public void Tree_AnswersRangeAndSuccessor()
++    {
++        var tree = BuildTree();
++
++        Assert.Equal(new[] { 20, 30, 40, 50 }, tree.Range(20, 50));
++        Assert.Equal(10, tree.MinKey());
++        Assert.Equal(70, tree.MaxKey());
++        Assert.Equal(50, tree.Successor(40));
++        Assert.Null(tree.Successor(70));
++    }
++
++    [Fact]
++    public void Tree_DeletesLeafOneChildAndTwoChildren()
++    {
++        var tree = BuildTree();
++
++        Assert.True(tree.Delete(10));   // leaf
++        Assert.True(tree.Delete(20));   // one child
++        Assert.True(tree.Delete(40));   // two children (the root)
++        Assert.False(tree.Delete(99));
++
++        Assert.Equal(new[] { 30, 50, 60, 70 }, tree.InOrder());
++        Assert.Equal(4, tree.Count);
++    }
++
++    [Fact]
++    public void Tree_SortedInputBecomesAChain()
++    {
++        var tree = new BinarySearchTree<int>();
++        for (int i = 1; i <= 10; i++) tree.Insert(i, i);
++
++        Assert.Equal(10, tree.Height());
++    }
++
++    private static BinarySearchTree<int> BuildTree()
++    {
++        var tree = new BinarySearchTree<int>();
++        foreach (var key in new[] { 40, 20, 60, 10, 30, 50, 70 }) tree.Insert(key, key);
++        return tree;
++    }
++}
+-- 
+2.43.0
+
+
+From c18ce8ca3c062dcb3a468ab9c4c7f68232a1316c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:11:42 +0000
+Subject: [PATCH 2/4] Walk the search tree without recursion
+
+---
+ .../DataStructures/BinarySearchTree.cs        | 46 ++++++++++++++-----
+ tests/Cirs.Tests/DataStructureTests.cs        | 10 ++++
+ 2 files changed, 45 insertions(+), 11 deletions(-)
+
+diff --git a/src/Cirs.Core/DataStructures/BinarySearchTree.cs b/src/Cirs.Core/DataStructures/BinarySearchTree.cs
+index db12e32..543e154 100644
+--- a/src/Cirs.Core/DataStructures/BinarySearchTree.cs
++++ b/src/Cirs.Core/DataStructures/BinarySearchTree.cs
+@@ -103,24 +103,48 @@ public class BinarySearchTree<TValue>
+     public DynamicArray<TValue> Range(int low, int high)
+     {
+         var result = new DynamicArray<TValue>();
+-        Collect(_root, low, high, result);
++        var waiting = new ArrayStack<Node>();
++        var node = _root;
++
++        // In-order walk with our own stack, so a very deep tree cannot overflow the call stack.
++        while (node != null || !waiting.IsEmpty)
++        {
++            while (node != null)
++            {
++                waiting.Push(node);
++                // Nothing to the left of a key at or below "low" can be in range.
++                node = node.Key > low ? node.Left : null;
++            }
++
++            node = waiting.Pop();
++            if (node.Key > high) break;
++            if (node.Key >= low) result.Add(node.Value);
++            node = node.Right;
++        }
+         return result;
+     }
+ 
+     public DynamicArray<TValue> InOrder() => Range(int.MinValue, int.MaxValue);
+ 
+-    public int Height() => Height(_root);
+-
+-    private static void Collect(Node? node, int low, int high, DynamicArray<TValue> result)
++    // Counts the levels one at a time using a queue.
++    public int Height()
+     {
+-        if (node == null) return;
+-        if (node.Key > low) Collect(node.Left, low, high, result);
+-        if (node.Key >= low && node.Key <= high) result.Add(node.Value);
+-        if (node.Key < high) Collect(node.Right, low, high, result);
+-    }
++        var level = new LinkedQueue<Node>();
++        if (_root != null) level.Enqueue(_root);
+ 
+-    private static int Height(Node? node) =>
+-        node == null ? 0 : 1 + Math.Max(Height(node.Left), Height(node.Right));
++        int height = 0;
++        while (!level.IsEmpty)
++        {
++            height++;
++            for (int remaining = level.Count; remaining > 0; remaining--)
++            {
++                var node = level.Dequeue();
++                if (node.Left != null) level.Enqueue(node.Left);
++                if (node.Right != null) level.Enqueue(node.Right);
++            }
++        }
++        return height;
++    }
+ 
+     private Node? Find(int key)
+     {
+diff --git a/tests/Cirs.Tests/DataStructureTests.cs b/tests/Cirs.Tests/DataStructureTests.cs
+index ada1572..ae6c2bc 100644
+--- a/tests/Cirs.Tests/DataStructureTests.cs
++++ b/tests/Cirs.Tests/DataStructureTests.cs
+@@ -140,6 +140,16 @@ public class DataStructureTests
+         Assert.Equal(10, tree.Height());
+     }
+ 
++    [Fact]
++    public void Tree_HandlesAVeryDeepChain()
++    {
++        var tree = new BinarySearchTree<int>();
++        for (int i = 1; i <= 20000; i++) tree.Insert(i, i);
++
++        Assert.Equal(20000, tree.Height());
++        Assert.Equal(20000, tree.InOrder().Count);
++    }
++
+     private static BinarySearchTree<int> BuildTree()
+     {
+         var tree = new BinarySearchTree<int>();
+-- 
+2.43.0
+
+
+From 02b8b8941e219ed3b3db01bff75c5ab22ae973c2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:15:14 +0000
+Subject: [PATCH 3/4] Add workspaces and facility create, edit and delete
+
+---
+ README.md                                     |   3 +
+ docs/database/schema.sql                      | 150 ++++++++++++
+ .../Controllers/WorkspacesController.cs       | 114 +++++++++
+ src/Cirs.Web/Data/AppDbContext.cs             |  26 ++
+ src/Cirs.Web/Models/Infrastructure.cs         |  80 +++++++
+ src/Cirs.Web/Program.cs                       |   2 +
+ src/Cirs.Web/Services/WorkspaceService.cs     | 223 ++++++++++++++++++
+ src/Cirs.Web/Validators/FacilityValidator.cs  |  42 ++++
+ src/Cirs.Web/ViewModels/FacilityViewModels.cs |  29 +++
+ src/Cirs.Web/Views/Facilities/.gitkeep        |   0
+ src/Cirs.Web/Views/Shared/_Layout.cshtml      |   1 +
+ src/Cirs.Web/Views/Workspaces/Details.cshtml  |  37 +++
+ src/Cirs.Web/Views/Workspaces/Facility.cshtml |  63 +++++
+ src/Cirs.Web/Views/Workspaces/Index.cshtml    |  17 ++
+ src/Cirs.Web/wwwroot/css/site.css             |   7 +
+ 15 files changed, 794 insertions(+)
+ create mode 100644 src/Cirs.Web/Controllers/WorkspacesController.cs
+ create mode 100644 src/Cirs.Web/Models/Infrastructure.cs
+ create mode 100644 src/Cirs.Web/Services/WorkspaceService.cs
+ create mode 100644 src/Cirs.Web/Validators/FacilityValidator.cs
+ create mode 100644 src/Cirs.Web/ViewModels/FacilityViewModels.cs
+ delete mode 100644 src/Cirs.Web/Views/Facilities/.gitkeep
+ create mode 100644 src/Cirs.Web/Views/Workspaces/Details.cshtml
+ create mode 100644 src/Cirs.Web/Views/Workspaces/Facility.cshtml
+ create mode 100644 src/Cirs.Web/Views/Workspaces/Index.cshtml
+
+diff --git a/README.md b/README.md
+index 781c7ec..ed89fc9 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,9 @@ All data is synthetic.
+ Empty on purpose (filled later): Facility CRUD (`Views/Facilities`, `Models/Facility`, controller, service, validator),
+ `Cirs.Core` (`DataStructures`, `Graphs`, `Simulation`), `Data/Migrations`.
+ 
++Workspaces and facility create, edit and delete are in place. After pulling, run `docs/database/schema.sql`
++again to add the new tables and default types.
++
+ ## Folder structure
+ 
+ ```
+diff --git a/docs/database/schema.sql b/docs/database/schema.sql
+index 34e683a..3612ffd 100644
+--- a/docs/database/schema.sql
++++ b/docs/database/schema.sql
+@@ -26,3 +26,153 @@ CREATE TABLE IF NOT EXISTS users (
+ -- Handy checks while testing (the password column holds a BCrypt hash, never the real password):
+ -- SELECT id, full_name, email, role, is_active, failed_login_count, lockout_end, last_login_at, created_at FROM users;
+ -- UPDATE users SET failed_login_count = 0, lockout_end = NULL WHERE email = 'test@example.com';  -- unlock an account
++
++-- Simulator tables
++
++CREATE TABLE IF NOT EXISTS workspaces (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  owner_id INT NOT NULL,
++  name VARCHAR(100) NOT NULL,
++  is_public TINYINT(1) NOT NULL DEFAULT 0,
++  copied_from_id INT NULL,
++  created_at DATETIME NOT NULL,
++  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
++  FOREIGN KEY (copied_from_id) REFERENCES workspaces(id) ON DELETE SET NULL
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS workspace_members (
++  workspace_id INT NOT NULL,
++  user_id INT NOT NULL,
++  role VARCHAR(10) NOT NULL,
++  PRIMARY KEY (workspace_id, user_id),
++  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
++  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS towns (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  workspace_id INT NOT NULL,
++  name VARCHAR(60) NOT NULL,
++  UNIQUE (workspace_id, name),
++  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++-- A NULL workspace_id marks a default that every workspace can use.
++
++CREATE TABLE IF NOT EXISTS services (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  workspace_id INT NULL,
++  name VARCHAR(60) NOT NULL,
++  unit VARCHAR(20) NOT NULL,
++  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS facility_types (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  workspace_id INT NULL,
++  name VARCHAR(60) NOT NULL,
++  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS facility_type_services (
++  facility_type_id INT NOT NULL,
++  service_id INT NOT NULL,
++  supply INT NOT NULL DEFAULT 0,
++  demand INT NOT NULL DEFAULT 0,
++  backup INT NOT NULL DEFAULT 0,
++  PRIMARY KEY (facility_type_id, service_id),
++  FOREIGN KEY (facility_type_id) REFERENCES facility_types(id) ON DELETE CASCADE,
++  FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS facilities (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  workspace_id INT NOT NULL,
++  town_id INT NOT NULL,
++  facility_type_id INT NOT NULL,
++  name VARCHAR(100) NOT NULL,
++  capacity INT NOT NULL,
++  criticality INT NOT NULL,
++  is_online TINYINT(1) NOT NULL DEFAULT 1,
++  version INT NOT NULL DEFAULT 1,
++  UNIQUE (workspace_id, name),
++  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
++  FOREIGN KEY (town_id) REFERENCES towns(id) ON DELETE RESTRICT,
++  FOREIGN KEY (facility_type_id) REFERENCES facility_types(id) ON DELETE RESTRICT
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS facility_services (
++  facility_id INT NOT NULL,
++  service_id INT NOT NULL,
++  supply INT NOT NULL DEFAULT 0,
++  demand INT NOT NULL DEFAULT 0,
++  backup INT NOT NULL DEFAULT 0,
++  PRIMARY KEY (facility_id, service_id),
++  FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE CASCADE,
++  FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS dependencies (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  supplier_id INT NOT NULL,
++  consumer_id INT NOT NULL,
++  service_id INT NOT NULL,
++  amount INT NOT NULL,
++  is_active TINYINT(1) NOT NULL DEFAULT 1,
++  UNIQUE (supplier_id, consumer_id, service_id),
++  FOREIGN KEY (supplier_id) REFERENCES facilities(id) ON DELETE CASCADE,
++  FOREIGN KEY (consumer_id) REFERENCES facilities(id) ON DELETE CASCADE,
++  FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++CREATE TABLE IF NOT EXISTS physical_links (
++  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
++  site_a_id INT NOT NULL,
++  site_b_id INT NOT NULL,
++  distance INT NOT NULL,
++  repair_cost INT NOT NULL,
++  is_open TINYINT(1) NOT NULL DEFAULT 1,
++  UNIQUE (site_a_id, site_b_id),
++  FOREIGN KEY (site_a_id) REFERENCES facilities(id) ON DELETE CASCADE,
++  FOREIGN KEY (site_b_id) REFERENCES facilities(id) ON DELETE CASCADE
++) ENGINE = InnoDB;
++
++-- Default services and facility types (made-up values)
++INSERT IGNORE INTO services (id, workspace_id, name, unit) VALUES
++  (1, NULL, 'Power', 'MW'),
++  (2, NULL, 'Water', 'kL/h'),
++  (3, NULL, 'Telecom', 'Gbps');
++INSERT IGNORE INTO facility_types (id, workspace_id, name) VALUES
++  (1, NULL, 'Power plant'),
++  (2, NULL, 'Hydro dam'),
++  (3, NULL, 'Substation'),
++  (4, NULL, 'Water treatment plant'),
++  (5, NULL, 'Pumping station'),
++  (6, NULL, 'Hospital'),
++  (7, NULL, 'Telecom tower'),
++  (8, NULL, 'Fire station'),
++  (9, NULL, 'School'),
++  (10, NULL, 'Housing block');
++INSERT IGNORE INTO facility_type_services (facility_type_id, service_id, supply, demand, backup) VALUES
++  (1, 1, 200, 0, 0),
++  (1, 2, 0, 20, 0),
++  (2, 1, 150, 0, 0),
++  (3, 1, 150, 100, 0),
++  (4, 2, 150, 100, 0),
++  (4, 1, 0, 30, 0),
++  (5, 2, 100, 80, 0),
++  (5, 1, 0, 20, 0),
++  (6, 1, 0, 40, 20),
++  (6, 2, 0, 30, 0),
++  (6, 3, 0, 5, 0),
++  (7, 3, 50, 0, 0),
++  (7, 1, 0, 5, 2),
++  (8, 1, 0, 5, 0),
++  (8, 2, 0, 10, 0),
++  (8, 3, 0, 2, 0),
++  (9, 1, 0, 10, 0),
++  (9, 2, 0, 8, 0),
++  (9, 3, 0, 2, 0),
++  (10, 1, 0, 20, 0),
++  (10, 2, 0, 25, 0),
++  (10, 3, 0, 4, 0);
+diff --git a/src/Cirs.Web/Controllers/WorkspacesController.cs b/src/Cirs.Web/Controllers/WorkspacesController.cs
+new file mode 100644
+index 0000000..5f59813
+--- /dev/null
++++ b/src/Cirs.Web/Controllers/WorkspacesController.cs
+@@ -0,0 +1,114 @@
++using System.Security.Claims;
++using Cirs.Web.Extensions;
++using Cirs.Web.Models;
++using Cirs.Web.Services;
++using Cirs.Web.Validators;
++using Cirs.Web.ViewModels;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Mvc;
++
++namespace Cirs.Web.Controllers;
++
++[Authorize]
++public class WorkspacesController : Controller
++{
++    private readonly WorkspaceService _workspaces;
++    private readonly FacilityValidator _validator;
++    private readonly IAppLogger _logger;
++
++    public WorkspacesController(WorkspaceService workspaces, FacilityValidator validator, IAppLogger logger)
++    {
++        _workspaces = workspaces;
++        _validator = validator;
++        _logger = logger;
++    }
++
++    private int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
++    private string UserName => User.Identity?.Name ?? "unknown";
++
++    [HttpGet]
++    public async Task<IActionResult> Index() => View(await _workspaces.ListAsync(UserId));
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public async Task<IActionResult> Create(string? name)
++    {
++        var result = _validator.ValidateWorkspaceName(name);
++        if (!result.IsValid)
++        {
++            ModelState.AddValidationResult(result);
++            _logger.ValidationFailed("Workspace", result.AllMessages());
++            return View(nameof(Index), await _workspaces.ListAsync(UserId));
++        }
++
++        var id = await _workspaces.CreateAsync(name!, UserId);
++        _logger.CrudAction("Workspace", "Create", id, UserName);
++        return RedirectToAction(nameof(Details), new { id });
++    }
++
++    [HttpGet]
++    public async Task<IActionResult> Details(int id)
++    {
++        var role = await _workspaces.RoleAsync(id, UserId);
++        if (role == null) return NotFound();
++        return View(await _workspaces.PageAsync(id, role));
++    }
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public async Task<IActionResult> Delete(int id)
++    {
++        if (await _workspaces.RoleAsync(id, UserId) != WorkspaceRoles.Owner) return NotFound();
++        await _workspaces.DeleteAsync(id);
++        _logger.CrudAction("Workspace", "Delete", id, UserName);
++        return RedirectToAction(nameof(Index));
++    }
++
++    [HttpGet]
++    public async Task<IActionResult> Facility(int workspaceId, int id = 0)
++    {
++        if (!await CanEdit(workspaceId)) return NotFound();
++        var form = await _workspaces.FormAsync(workspaceId, id);
++        if (form == null) return NotFound();
++        return View(await _workspaces.FacilityPageAsync(workspaceId, form));
++    }
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public async Task<IActionResult> Facility(int workspaceId, [Bind(Prefix = "Form")] FacilityForm form)
++    {
++        if (!await CanEdit(workspaceId)) return NotFound();
++        var action = form.Id == 0 ? "Create" : "Update";
++
++        // ModelState is already invalid here if a number box held something that is not a number.
++        var result = ModelState.IsValid ? await _workspaces.SaveAsync(workspaceId, form) : null;
++        if (result == null || !result.IsValid)
++        {
++            if (result != null)
++            {
++                // The inputs are named "Form.Name" and so on, so errors need the same prefix to show beside them.
++                foreach (var (field, messages) in result.Errors)
++                    foreach (var message in messages)
++                        ModelState.AddModelError(field.Length == 0 ? "" : "Form." + field, message);
++                _logger.ValidationFailed("Facility", result.AllMessages());
++            }
++            return View(await _workspaces.FacilityPageAsync(workspaceId, form));
++        }
++
++        _logger.CrudAction("Facility", action, form.Id, UserName);
++        TempData["Success"] = "Facility saved.";
++        return RedirectToAction(nameof(Details), new { id = workspaceId });
++    }
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public async Task<IActionResult> DeleteFacility(int workspaceId, int id)
++    {
++        if (!await CanEdit(workspaceId)) return NotFound();
++        await _workspaces.DeleteFacilityAsync(workspaceId, id);
++        _logger.CrudAction("Facility", "Delete", id, UserName);
++        return RedirectToAction(nameof(Details), new { id = workspaceId });
++    }
++
++    private async Task<bool> CanEdit(int workspaceId)
++    {
++        var role = await _workspaces.RoleAsync(workspaceId, UserId);
++        return role is WorkspaceRoles.Owner or WorkspaceRoles.Editor;
++    }
++}
+diff --git a/src/Cirs.Web/Data/AppDbContext.cs b/src/Cirs.Web/Data/AppDbContext.cs
+index 01db252..aa4a087 100644
+--- a/src/Cirs.Web/Data/AppDbContext.cs
++++ b/src/Cirs.Web/Data/AppDbContext.cs
+@@ -11,6 +11,15 @@ public class AppDbContext : DbContext
+ 
+     public DbSet<User> Users => Set<User>();
+ 
++    public DbSet<Workspace> Workspaces => Set<Workspace>();
++    public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
++    public DbSet<Town> Towns => Set<Town>();
++    public DbSet<Service> Services => Set<Service>();
++    public DbSet<FacilityType> FacilityTypes => Set<FacilityType>();
++    public DbSet<FacilityTypeService> FacilityTypeServices => Set<FacilityTypeService>();
++    public DbSet<Facility> Facilities => Set<Facility>();
++    public DbSet<FacilityService> FacilityServices => Set<FacilityService>();
++
+     protected override void OnModelCreating(ModelBuilder modelBuilder)
+     {
+         // Table and column names are spelled out so they match docs/database/schema.sql exactly.
+@@ -32,5 +41,22 @@ public class AppDbContext : DbContext
+ 
+             entity.HasIndex(u => u.Email).IsUnique().HasDatabaseName("uq_users_email");
+         });
++
++        modelBuilder.Entity<Workspace>().ToTable("workspaces");
++        modelBuilder.Entity<WorkspaceMember>().ToTable("workspace_members").HasKey(m => new { m.WorkspaceId, m.UserId });
++        modelBuilder.Entity<Town>().ToTable("towns");
++        modelBuilder.Entity<Service>().ToTable("services");
++        modelBuilder.Entity<FacilityType>().ToTable("facility_types");
++        modelBuilder.Entity<FacilityTypeService>().ToTable("facility_type_services").HasKey(t => new { t.FacilityTypeId, t.ServiceId });
++        modelBuilder.Entity<Facility>().ToTable("facilities").Property(f => f.Version).IsConcurrencyToken();
++        modelBuilder.Entity<FacilityService>().ToTable("facility_services").HasKey(f => new { f.FacilityId, f.ServiceId });
++
++        // Column names follow the schema script: WorkspaceId becomes workspace_id.
++        foreach (var entity in modelBuilder.Model.GetEntityTypes())
++            foreach (var property in entity.GetProperties())
++                property.SetColumnName(ToSnakeCase(property.Name));
+     }
++
++    private static string ToSnakeCase(string name) =>
++        string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) ? "_" + char.ToLower(c) : char.ToLower(c).ToString()));
+ }
+diff --git a/src/Cirs.Web/Models/Infrastructure.cs b/src/Cirs.Web/Models/Infrastructure.cs
+new file mode 100644
+index 0000000..975530f
+--- /dev/null
++++ b/src/Cirs.Web/Models/Infrastructure.cs
+@@ -0,0 +1,80 @@
++namespace Cirs.Web.Models;
++
++public class Workspace
++{
++    public int Id { get; set; }
++    public int OwnerId { get; set; }
++    public string Name { get; set; } = string.Empty;
++    public bool IsPublic { get; set; }
++    public int? CopiedFromId { get; set; }
++    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
++}
++
++public class WorkspaceMember
++{
++    public int WorkspaceId { get; set; }
++    public int UserId { get; set; }
++    public string Role { get; set; } = WorkspaceRoles.Viewer;
++}
++
++public static class WorkspaceRoles
++{
++    public const string Owner = "Owner";
++    public const string Editor = "Editor";
++    public const string Viewer = "Viewer";
++}
++
++public class Town
++{
++    public int Id { get; set; }
++    public int WorkspaceId { get; set; }
++    public string Name { get; set; } = string.Empty;
++}
++
++public class Service
++{
++    public int Id { get; set; }
++    public int? WorkspaceId { get; set; }
++    public string Name { get; set; } = string.Empty;
++    public string Unit { get; set; } = string.Empty;
++}
++
++public class FacilityType
++{
++    public int Id { get; set; }
++    public int? WorkspaceId { get; set; }
++    public string Name { get; set; } = string.Empty;
++}
++
++public class FacilityTypeService
++{
++    public int FacilityTypeId { get; set; }
++    public int ServiceId { get; set; }
++    public int Supply { get; set; }
++    public int Demand { get; set; }
++    public int Backup { get; set; }
++}
++
++public class Facility
++{
++    public int Id { get; set; }
++    public int WorkspaceId { get; set; }
++    public int TownId { get; set; }
++    public int FacilityTypeId { get; set; }
++    public string Name { get; set; } = string.Empty;
++    public int Capacity { get; set; }
++    public int Criticality { get; set; }
++    public bool IsOnline { get; set; } = true;
++
++    // Goes up on every save, so two editors cannot silently overwrite each other.
++    public int Version { get; set; } = 1;
++}
++
++public class FacilityService
++{
++    public int FacilityId { get; set; }
++    public int ServiceId { get; set; }
++    public int Supply { get; set; }
++    public int Demand { get; set; }
++    public int Backup { get; set; }
++}
+diff --git a/src/Cirs.Web/Program.cs b/src/Cirs.Web/Program.cs
+index 3ddb904..b7b63d8 100644
+--- a/src/Cirs.Web/Program.cs
++++ b/src/Cirs.Web/Program.cs
+@@ -40,6 +40,8 @@ try
+     builder.Services.AddScoped<IAppLogger, AppLogger>();
+     builder.Services.AddScoped<IAuthService, AuthService>();
+     builder.Services.AddSingleton<UserValidator>();
++    builder.Services.AddSingleton<FacilityValidator>();
++    builder.Services.AddScoped<WorkspaceService>();
+ 
+     builder.Services
+         .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+diff --git a/src/Cirs.Web/Services/WorkspaceService.cs b/src/Cirs.Web/Services/WorkspaceService.cs
+new file mode 100644
+index 0000000..2929206
+--- /dev/null
++++ b/src/Cirs.Web/Services/WorkspaceService.cs
+@@ -0,0 +1,223 @@
++using Cirs.Web.Data;
++using Cirs.Web.Models;
++using Cirs.Web.Validators;
++using Cirs.Web.ViewModels;
++using Microsoft.EntityFrameworkCore;
++
++namespace Cirs.Web.Services;
++
++// Database work for workspaces and their facilities.
++public class WorkspaceService
++{
++    private readonly AppDbContext _db;
++    private readonly FacilityValidator _validator;
++
++    public WorkspaceService(AppDbContext db, FacilityValidator validator)
++    {
++        _db = db;
++        _validator = validator;
++    }
++
++    // The user's role in a workspace, or null if they have no access.
++    public async Task<string?> RoleAsync(int workspaceId, int userId)
++    {
++        var workspace = await _db.Workspaces.FirstOrDefaultAsync(w => w.Id == workspaceId);
++        if (workspace == null) return null;
++        if (workspace.OwnerId == userId) return WorkspaceRoles.Owner;
++
++        var member = await _db.WorkspaceMembers
++            .FirstOrDefaultAsync(m => m.WorkspaceId == workspaceId && m.UserId == userId);
++        return member?.Role;
++    }
++
++    public Task<List<Workspace>> ListAsync(int userId) => _db.Workspaces
++        .Where(w => w.OwnerId == userId || _db.WorkspaceMembers.Any(m => m.WorkspaceId == w.Id && m.UserId == userId))
++        .OrderBy(w => w.Name)
++        .ToListAsync();
++
++    public async Task<int> CreateAsync(string name, int userId)
++    {
++        var workspace = new Workspace { Name = name.Trim(), OwnerId = userId };
++        _db.Workspaces.Add(workspace);
++        await _db.SaveChangesAsync();
++        return workspace.Id;
++    }
++
++    public async Task DeleteAsync(int workspaceId)
++    {
++        await using var transaction = await _db.Database.BeginTransactionAsync();
++
++        // Facilities go first because the database will not drop a town or type that is still in use.
++        _db.Facilities.RemoveRange(await _db.Facilities.Where(f => f.WorkspaceId == workspaceId).ToListAsync());
++        await _db.SaveChangesAsync();
++
++        var workspace = await _db.Workspaces.FirstOrDefaultAsync(w => w.Id == workspaceId);
++        if (workspace != null) _db.Workspaces.Remove(workspace);
++        await _db.SaveChangesAsync();
++        await transaction.CommitAsync();
++    }
++
++    public async Task<WorkspacePage> PageAsync(int workspaceId, string role)
++    {
++        var workspace = await _db.Workspaces.FirstAsync(w => w.Id == workspaceId);
++        var facilities = await _db.Facilities.Where(f => f.WorkspaceId == workspaceId).OrderBy(f => f.Name).ToListAsync();
++        var types = await TypesAsync(workspaceId);
++        var towns = await _db.Towns.Where(t => t.WorkspaceId == workspaceId).ToListAsync();
++
++        var items = facilities.Select(f => new FacilityListItem(f.Id, f.Name,
++            types.First(t => t.Id == f.FacilityTypeId).Name,
++            towns.First(t => t.Id == f.TownId).Name,
++            f.Criticality, f.IsOnline)).ToList();
++
++        return new WorkspacePage(workspace, role != WorkspaceRoles.Viewer, items);
++    }
++
++    // Loads the form for a new facility (id 0) or an existing one. Null if the id is not in this workspace.
++    public async Task<FacilityForm?> FormAsync(int workspaceId, int id)
++    {
++        var form = new FacilityForm();
++        var amounts = new List<FacilityService>();
++
++        if (id != 0)
++        {
++            var facility = await _db.Facilities.FirstOrDefaultAsync(f => f.Id == id && f.WorkspaceId == workspaceId);
++            if (facility == null) return null;
++
++            var town = await _db.Towns.FirstAsync(t => t.Id == facility.TownId);
++            form = new FacilityForm
++            {
++                Id = facility.Id, Version = facility.Version, Name = facility.Name,
++                FacilityTypeId = facility.FacilityTypeId, Town = town.Name, Capacity = facility.Capacity,
++                Criticality = facility.Criticality, IsOnline = facility.IsOnline
++            };
++            amounts = await _db.FacilityServices.Where(s => s.FacilityId == id).ToListAsync();
++        }
++
++        var services = await _db.Services
++            .Where(s => s.WorkspaceId == null || s.WorkspaceId == workspaceId).OrderBy(s => s.Id).ToListAsync();
++
++        form.Services = services.Select(service =>
++        {
++            var saved = amounts.FirstOrDefault(a => a.ServiceId == service.Id);
++            return new ServiceRow
++            {
++                ServiceId = service.Id, Label = $"{service.Name} ({service.Unit})",
++                Supply = saved?.Supply ?? 0, Demand = saved?.Demand ?? 0, Backup = saved?.Backup ?? 0
++            };
++        }).ToList();
++        return form;
++    }
++
++    public async Task<FacilityPage> FacilityPageAsync(int workspaceId, FacilityForm form) => new(
++        workspaceId, form, await TypesAsync(workspaceId),
++        await _db.Towns.Where(t => t.WorkspaceId == workspaceId).Select(t => t.Name).ToListAsync());
++
++    public async Task<FormValidationResult> SaveAsync(int workspaceId, FacilityForm form)
++    {
++        var result = _validator.Validate(form);
++        if (!result.IsValid) return result;
++
++        var name = form.Name.Trim();
++        if (await _db.Facilities.AnyAsync(f => f.WorkspaceId == workspaceId && f.Name == name && f.Id != form.Id))
++        {
++            result.Add(nameof(form.Name), FacilityValidator.DuplicateName);
++            return result;
++        }
++
++        var types = await TypesAsync(workspaceId);
++        if (types.All(t => t.Id != form.FacilityTypeId))
++        {
++            result.Add(nameof(form.FacilityTypeId), "Choose a facility type.");
++            return result;
++        }
++
++        var facility = new Facility { WorkspaceId = workspaceId };
++        if (form.Id != 0)
++        {
++            var existing = await _db.Facilities.FirstOrDefaultAsync(f => f.Id == form.Id && f.WorkspaceId == workspaceId);
++            if (existing == null || existing.Version != form.Version)
++            {
++                result.Add(string.Empty, FacilityValidator.Changed);
++                return result;
++            }
++            facility = existing;
++            facility.Version++;
++        }
++
++        // The town, facility and amounts are saved together or not at all.
++        await using var transaction = await _db.Database.BeginTransactionAsync();
++
++        var townName = form.Town.Trim();
++        var town = await _db.Towns.FirstOrDefaultAsync(t => t.WorkspaceId == workspaceId && t.Name == townName);
++        if (town == null)
++        {
++            town = new Town { WorkspaceId = workspaceId, Name = townName };
++            _db.Towns.Add(town);
++            await _db.SaveChangesAsync();
++        }
++
++        facility.Name = name;
++        facility.TownId = town.Id;
++        facility.FacilityTypeId = form.FacilityTypeId;
++        facility.Capacity = form.Capacity;
++        facility.Criticality = form.Criticality;
++        facility.IsOnline = form.IsOnline;
++        if (form.Id == 0) _db.Facilities.Add(facility);
++
++        try
++        {
++            await _db.SaveChangesAsync();
++        }
++        catch (DbUpdateConcurrencyException)
++        {
++            result.Add(string.Empty, FacilityValidator.Changed);
++            return result;
++        }
++
++        await SaveAmountsAsync(facility, form);
++        await transaction.CommitAsync();
++        form.Id = facility.Id;
++        return result;
++    }
++
++    public async Task DeleteFacilityAsync(int workspaceId, int id)
++    {
++        var facility = await _db.Facilities.FirstOrDefaultAsync(f => f.Id == id && f.WorkspaceId == workspaceId);
++        if (facility == null) return;
++        _db.Facilities.Remove(facility);
++        await _db.SaveChangesAsync();
++    }
++
++    private Task<List<FacilityType>> TypesAsync(int workspaceId) => _db.FacilityTypes
++        .Where(t => t.WorkspaceId == null || t.WorkspaceId == workspaceId).OrderBy(t => t.Name).ToListAsync();
++
++    private async Task SaveAmountsAsync(Facility facility, FacilityForm form)
++    {
++        // Ignore any service id that does not belong to this workspace.
++        var allowed = await _db.Services
++            .Where(s => s.WorkspaceId == null || s.WorkspaceId == facility.WorkspaceId).Select(s => s.Id).ToListAsync();
++
++        var rows = form.Services.Where(r => allowed.Contains(r.ServiceId) && (r.Supply > 0 || r.Demand > 0))
++            .Select(r => new FacilityService
++            {
++                FacilityId = facility.Id, ServiceId = r.ServiceId,
++                Supply = r.Supply, Demand = r.Demand, Backup = r.Backup
++            }).ToList();
++
++        // A new facility with every box left at zero takes the usual values for its type.
++        if (form.Id == 0 && rows.Count == 0)
++        {
++            var defaults = await _db.FacilityTypeServices.Where(t => t.FacilityTypeId == facility.FacilityTypeId).ToListAsync();
++            rows = defaults.Select(d => new FacilityService
++            {
++                FacilityId = facility.Id, ServiceId = d.ServiceId,
++                Supply = d.Supply, Demand = d.Demand, Backup = d.Backup
++            }).ToList();
++        }
++
++        _db.FacilityServices.RemoveRange(await _db.FacilityServices.Where(s => s.FacilityId == facility.Id).ToListAsync());
++        await _db.SaveChangesAsync();
++        _db.FacilityServices.AddRange(rows);
++        await _db.SaveChangesAsync();
++    }
++}
+diff --git a/src/Cirs.Web/Validators/FacilityValidator.cs b/src/Cirs.Web/Validators/FacilityValidator.cs
+new file mode 100644
+index 0000000..d5382c9
+--- /dev/null
++++ b/src/Cirs.Web/Validators/FacilityValidator.cs
+@@ -0,0 +1,42 @@
++using Cirs.Web.ViewModels;
++
++namespace Cirs.Web.Validators;
++
++public class FacilityValidator
++{
++    public const string DuplicateName = "Another facility in this workspace already has this name.";
++    public const string Changed = "This facility changed since you opened it. Refresh the page and try again.";
++
++    public FormValidationResult ValidateWorkspaceName(string? name)
++    {
++        var result = new FormValidationResult();
++        CheckText(result, "name", "Workspace name", name, 100);
++        return result;
++    }
++
++    public FormValidationResult Validate(FacilityForm form)
++    {
++        var result = new FormValidationResult();
++        CheckText(result, nameof(form.Name), "Name", form.Name, 100);
++        CheckText(result, nameof(form.Town), "Town", form.Town, 60);
++
++        if (form.FacilityTypeId <= 0) result.Add(nameof(form.FacilityTypeId), "Choose a facility type.");
++        if (form.Capacity < 0) result.Add(nameof(form.Capacity), "Capacity cannot be negative.");
++        if (form.Criticality is < 0 or > 100) result.Add(nameof(form.Criticality), "Criticality must be from 0 to 100.");
++
++        foreach (var row in form.Services)
++        {
++            if (row.Supply < 0 || row.Demand < 0 || row.Backup < 0)
++                result.Add(nameof(form.Services), $"{row.Label}: amounts cannot be negative.");
++            if (row.Backup > 0 && row.Demand == 0)
++                result.Add(nameof(form.Services), $"{row.Label}: backup only makes sense when the facility needs this service.");
++        }
++        return result;
++    }
++
++    private static void CheckText(FormValidationResult result, string field, string label, string? value, int max)
++    {
++        if (string.IsNullOrWhiteSpace(value)) result.Add(field, $"{label} is required.");
++        else if (value.Trim().Length > max) result.Add(field, $"{label} can be at most {max} characters.");
++    }
++}
+diff --git a/src/Cirs.Web/ViewModels/FacilityViewModels.cs b/src/Cirs.Web/ViewModels/FacilityViewModels.cs
+new file mode 100644
+index 0000000..167bcc0
+--- /dev/null
++++ b/src/Cirs.Web/ViewModels/FacilityViewModels.cs
+@@ -0,0 +1,29 @@
++using Cirs.Web.Models;
++
++namespace Cirs.Web.ViewModels;
++
++public class FacilityForm
++{
++    public int Id { get; set; }
++    public int Version { get; set; }
++    public string Name { get; set; } = string.Empty;
++    public int FacilityTypeId { get; set; }
++    public string Town { get; set; } = string.Empty;
++    public int Capacity { get; set; } = 100;
++    public int Criticality { get; set; } = 50;
++    public bool IsOnline { get; set; } = true;
++    public List<ServiceRow> Services { get; set; } = new();
++}
++
++public class ServiceRow
++{
++    public int ServiceId { get; set; }
++    public string Label { get; set; } = string.Empty;
++    public int Supply { get; set; }
++    public int Demand { get; set; }
++    public int Backup { get; set; }
++}
++
++public record FacilityListItem(int Id, string Name, string Type, string Town, int Criticality, bool IsOnline);
++public record WorkspacePage(Workspace Workspace, bool CanEdit, List<FacilityListItem> Facilities);
++public record FacilityPage(int WorkspaceId, FacilityForm Form, List<FacilityType> Types, List<string> Towns);
+diff --git a/src/Cirs.Web/Views/Facilities/.gitkeep b/src/Cirs.Web/Views/Facilities/.gitkeep
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/src/Cirs.Web/Views/Shared/_Layout.cshtml b/src/Cirs.Web/Views/Shared/_Layout.cshtml
+index e0c8f78..2048d4a 100644
+--- a/src/Cirs.Web/Views/Shared/_Layout.cshtml
++++ b/src/Cirs.Web/Views/Shared/_Layout.cshtml
+@@ -18,6 +18,7 @@
+                 <a asp-controller="Home" asp-action="Index">Home</a>
+                 @if (User.Identity?.IsAuthenticated == true)
+                 {
++                    <a asp-controller="Workspaces" asp-action="Index">Workspaces</a>
+                     <a asp-controller="Account" asp-action="Profile">Profile</a>
+                     <span class="nav-user">@User.Identity.Name</span>
+                     <form asp-controller="Account" asp-action="Logout" method="post" class="inline-form">
+diff --git a/src/Cirs.Web/Views/Workspaces/Details.cshtml b/src/Cirs.Web/Views/Workspaces/Details.cshtml
+new file mode 100644
+index 0000000..49cafb3
+--- /dev/null
++++ b/src/Cirs.Web/Views/Workspaces/Details.cshtml
+@@ -0,0 +1,37 @@
++@model WorkspacePage
++@{ ViewData["Title"] = Model.Workspace.Name; }
++
++<h1>@Model.Workspace.Name</h1>
++@if (Model.CanEdit)
++{
++    <p><a class="button" asp-action="Facility" asp-route-workspaceId="@Model.Workspace.Id">Add facility</a></p>
++}
++
++<div class="table-wrap">
++    <table class="data-table">
++        <tr><th>Name</th><th>Type</th><th>Town</th><th>Criticality</th><th>State</th><th></th></tr>
++        @foreach (var item in Model.Facilities)
++        {
++            <tr>
++                <td>@item.Name</td><td>@item.Type</td><td>@item.Town</td><td>@item.Criticality</td>
++                <td>@(item.IsOnline ? "Online" : "Offline")</td>
++                <td>
++                    @if (Model.CanEdit)
++                    {
++                        <a asp-action="Facility" asp-route-workspaceId="@Model.Workspace.Id" asp-route-id="@item.Id">Edit</a>
++                        <form asp-action="DeleteFacility" asp-route-workspaceId="@Model.Workspace.Id" asp-route-id="@item.Id" method="post" class="inline-form">
++                            <button type="submit">Delete</button>
++                        </form>
++                    }
++                </td>
++            </tr>
++        }
++    </table>
++</div>
++
++@if (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value == Model.Workspace.OwnerId.ToString())
++{
++    <form asp-action="Delete" asp-route-id="@Model.Workspace.Id" method="post" onsubmit="return confirm('Delete this workspace and everything in it?')">
++        <button type="submit">Delete workspace</button>
++    </form>
++}
+diff --git a/src/Cirs.Web/Views/Workspaces/Facility.cshtml b/src/Cirs.Web/Views/Workspaces/Facility.cshtml
+new file mode 100644
+index 0000000..4e5f82e
+--- /dev/null
++++ b/src/Cirs.Web/Views/Workspaces/Facility.cshtml
+@@ -0,0 +1,63 @@
++@model FacilityPage
++@{
++    ViewData["Title"] = Model.Form.Id == 0 ? "Add facility" : "Edit facility";
++    FormFieldModel Field(string name, string label, object value, string help, string type = "text") =>
++        new() { Name = "Form." + name, Label = label, Value = value.ToString(), Help = help, InputType = type, Required = true };
++}
++
++<h1>@ViewData["Title"]</h1>
++<partial name="_FormErrors" />
++
++<form asp-action="Facility" asp-route-workspaceId="@Model.WorkspaceId" method="post" novalidate>
++    <input type="hidden" name="Form.Id" value="@Model.Form.Id" />
++    <input type="hidden" name="Form.Version" value="@Model.Form.Version" />
++
++    <partial name="_FormField" model='Field("Name", "Name", Model.Form.Name, "Unique within this workspace.")' />
++
++    <div class="form-field">
++        <label for="type">Type</label>
++        <select id="type" name="Form.FacilityTypeId">
++            @foreach (var type in Model.Types)
++            {
++                <option value="@type.Id" selected="@(type.Id == Model.Form.FacilityTypeId)">@type.Name</option>
++            }
++        </select>
++        <div class="field-error"><span asp-validation-for="Form.FacilityTypeId"></span></div>
++    </div>
++
++    <partial name="_FormField" model='Field("Town", "Town", Model.Form.Town, "Type a new name to create a town. Existing: " + string.Join(", ", Model.Towns))' />
++    <partial name="_FormField" model='Field("Capacity", "Capacity", Model.Form.Capacity, "Zero or more.", "number")' />
++    <partial name="_FormField" model='Field("Criticality", "Criticality", Model.Form.Criticality, "0 to 100.", "number")' />
++
++    <div class="form-check">
++        <input type="checkbox" id="online" name="Form.IsOnline" value="true" checked="@Model.Form.IsOnline" />
++        <label for="online">Online at the start</label>
++    </div>
++
++    <h2>Services</h2>
++    <p class="field-help">For a new facility, leave every box at 0 to use the usual values for its type.</p>
++    <div class="table-wrap">
++        <table class="data-table">
++            <tr><th>Service</th><th>Supplies</th><th>Needs</th><th>Backup</th></tr>
++            @for (var i = 0; i < Model.Form.Services.Count; i++)
++            {
++                var row = Model.Form.Services[i];
++                <tr>
++                    <td>
++                        @row.Label
++                        <input type="hidden" name="Form.Services[@i].ServiceId" value="@row.ServiceId" />
++                        <input type="hidden" name="Form.Services[@i].Label" value="@row.Label" />
++                    </td>
++                    <td><input type="number" min="0" name="Form.Services[@i].Supply" value="@row.Supply" /></td>
++                    <td><input type="number" min="0" name="Form.Services[@i].Demand" value="@row.Demand" /></td>
++                    <td><input type="number" min="0" name="Form.Services[@i].Backup" value="@row.Backup" /></td>
++                </tr>
++            }
++        </table>
++    </div>
++
++    <div class="field-error"><span asp-validation-for="Form.Services"></span></div>
++
++    <button type="submit" class="btn btn-primary">Save facility</button>
++    <a asp-action="Details" asp-route-id="@Model.WorkspaceId">Cancel</a>
++</form>
+diff --git a/src/Cirs.Web/Views/Workspaces/Index.cshtml b/src/Cirs.Web/Views/Workspaces/Index.cshtml
+new file mode 100644
+index 0000000..ee11b9c
+--- /dev/null
++++ b/src/Cirs.Web/Views/Workspaces/Index.cshtml
+@@ -0,0 +1,17 @@
++@model List<Cirs.Web.Models.Workspace>
++@{ ViewData["Title"] = "Workspaces"; }
++
++<h1>Your workspaces</h1>
++<partial name="_FormErrors" />
++
++<form asp-action="Create" method="post" novalidate>
++    <partial name="_FormField" model='new FormFieldModel { Name = "name", Label = "New workspace name", Required = true, Help = "For example: River District." }' />
++    <button type="submit" class="btn btn-primary">Create workspace</button>
++</form>
++
++<ul>
++    @foreach (var workspace in Model)
++    {
++        <li><a asp-action="Details" asp-route-id="@workspace.Id">@workspace.Name</a></li>
++    }
++</ul>
+diff --git a/src/Cirs.Web/wwwroot/css/site.css b/src/Cirs.Web/wwwroot/css/site.css
+index 7a72e90..6e68bc8 100644
+--- a/src/Cirs.Web/wwwroot/css/site.css
++++ b/src/Cirs.Web/wwwroot/css/site.css
+@@ -346,3 +346,10 @@ code { background: #eef2f8; padding: .1rem .4rem; border-radius: 4px; }
+     .cta-inner { padding: 1.75rem 1.5rem; }
+     .section, .band-dark { padding: 3rem 0; }
+ }
++
++/* Workspace and facility screens */
++.table-wrap { overflow-x: auto; margin-bottom: 1.25rem; }
++.data-table { width: 100%; border-collapse: collapse; }
++.data-table th, .data-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #dbe2ee; }
++.data-table input[type="number"] { width: 6rem; padding: .35rem; }
++.form-field select { width: 100%; padding: .65rem; border: 1px solid #cdd6e6; border-radius: 10px; }
+-- 
+2.43.0
+
+
+From 8a685e9cb9616c22b1794f548d8796afb499bf6f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:16:36 +0000
+Subject: [PATCH 4/4] Add supply connections and physical links
+
+---
+ .../Controllers/ConnectionsController.cs      |  88 ++++++++++
+ src/Cirs.Web/Data/AppDbContext.cs             |   6 +
+ src/Cirs.Web/Models/Infrastructure.cs         |  22 +++
+ src/Cirs.Web/Program.cs                       |   2 +
+ src/Cirs.Web/Services/ConnectionService.cs    | 166 ++++++++++++++++++
+ src/Cirs.Web/Services/WorkspaceService.cs     |  18 ++
+ .../Validators/ConnectionValidator.cs         |  26 +++
+ .../ViewModels/ConnectionViewModels.cs        |  11 ++
+ src/Cirs.Web/Views/Connections/Index.cshtml   | 108 ++++++++++++
+ src/Cirs.Web/Views/Workspaces/Details.cshtml  |   1 +
+ 10 files changed, 448 insertions(+)
+ create mode 100644 src/Cirs.Web/Controllers/ConnectionsController.cs
+ create mode 100644 src/Cirs.Web/Services/ConnectionService.cs
+ create mode 100644 src/Cirs.Web/Validators/ConnectionValidator.cs
+ create mode 100644 src/Cirs.Web/ViewModels/ConnectionViewModels.cs
+ create mode 100644 src/Cirs.Web/Views/Connections/Index.cshtml
+
+diff --git a/src/Cirs.Web/Controllers/ConnectionsController.cs b/src/Cirs.Web/Controllers/ConnectionsController.cs
+new file mode 100644
+index 0000000..8349b94
+--- /dev/null
++++ b/src/Cirs.Web/Controllers/ConnectionsController.cs
+@@ -0,0 +1,88 @@
++using System.Security.Claims;
++using Cirs.Web.Extensions;
++using Cirs.Web.Models;
++using Cirs.Web.Services;
++using Cirs.Web.Validators;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Mvc;
++
++namespace Cirs.Web.Controllers;
++
++[Authorize]
++public class ConnectionsController : Controller
++{
++    private readonly ConnectionService _connections;
++    private readonly WorkspaceService _workspaces;
++    private readonly IAppLogger _logger;
++
++    public ConnectionsController(ConnectionService connections, WorkspaceService workspaces, IAppLogger logger)
++    {
++        _connections = connections;
++        _workspaces = workspaces;
++        _logger = logger;
++    }
++
++    private int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
++
++    [HttpGet]
++    public async Task<IActionResult> Index(int workspaceId)
++    {
++        var role = await _workspaces.RoleAsync(workspaceId, UserId);
++        if (role == null) return NotFound();
++        return View(await _connections.PageAsync(workspaceId, role != WorkspaceRoles.Viewer));
++    }
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public Task<IActionResult> AddDependency(int workspaceId, Dependency input) =>
++        Change(workspaceId, "Dependency", "Create", () => _connections.AddDependencyAsync(workspaceId, input));
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public Task<IActionResult> UpdateDependency(int workspaceId, int itemId, int amount, bool isActive) =>
++        Change(workspaceId, "Dependency", "Update",
++            () => _connections.UpdateDependencyAsync(workspaceId, itemId, amount, isActive));
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public Task<IActionResult> DeleteDependency(int workspaceId, int itemId) =>
++        Change(workspaceId, "Dependency", "Delete", async () =>
++        {
++            await _connections.DeleteDependencyAsync(workspaceId, itemId);
++            return new FormValidationResult();
++        });
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public Task<IActionResult> AddLink(int workspaceId, PhysicalLink input) =>
++        Change(workspaceId, "PhysicalLink", "Create", () => _connections.AddLinkAsync(workspaceId, input));
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public Task<IActionResult> UpdateLink(int workspaceId, int itemId, int distance, int repairCost, bool isOpen) =>
++        Change(workspaceId, "PhysicalLink", "Update",
++            () => _connections.UpdateLinkAsync(workspaceId, itemId, distance, repairCost, isOpen));
++
++    [HttpPost, ValidateAntiForgeryToken]
++    public Task<IActionResult> DeleteLink(int workspaceId, int itemId) =>
++        Change(workspaceId, "PhysicalLink", "Delete", async () =>
++        {
++            await _connections.DeleteLinkAsync(workspaceId, itemId);
++            return new FormValidationResult();
++        });
++
++    // Every change follows the same steps: check the role, run it, log it, show the page.
++    private async Task<IActionResult> Change(int workspaceId, string entity, string action,
++        Func<Task<FormValidationResult>> work)
++    {
++        var role = await _workspaces.RoleAsync(workspaceId, UserId);
++        if (role is not (WorkspaceRoles.Owner or WorkspaceRoles.Editor)) return NotFound();
++
++        var result = ModelState.IsValid ? await work() : null;
++        if (result == null || !result.IsValid)
++        {
++            if (result == null) ModelState.AddModelError("", "Fill in every number box with a whole number.");
++            else ModelState.AddValidationResult(result);
++            _logger.ValidationFailed(entity, result?.AllMessages() ?? new[] { "Invalid number" });
++            return View(nameof(Index), await _connections.PageAsync(workspaceId, true));
++        }
++
++        _logger.CrudAction(entity, action, workspaceId, User.Identity?.Name ?? "unknown");
++        return RedirectToAction(nameof(Index), new { workspaceId });
++    }
++}
+diff --git a/src/Cirs.Web/Data/AppDbContext.cs b/src/Cirs.Web/Data/AppDbContext.cs
+index aa4a087..fa07a92 100644
+--- a/src/Cirs.Web/Data/AppDbContext.cs
++++ b/src/Cirs.Web/Data/AppDbContext.cs
+@@ -20,6 +20,9 @@ public class AppDbContext : DbContext
+     public DbSet<Facility> Facilities => Set<Facility>();
+     public DbSet<FacilityService> FacilityServices => Set<FacilityService>();
+ 
++    public DbSet<Dependency> Dependencies => Set<Dependency>();
++    public DbSet<PhysicalLink> PhysicalLinks => Set<PhysicalLink>();
++
+     protected override void OnModelCreating(ModelBuilder modelBuilder)
+     {
+         // Table and column names are spelled out so they match docs/database/schema.sql exactly.
+@@ -51,6 +54,9 @@ public class AppDbContext : DbContext
+         modelBuilder.Entity<Facility>().ToTable("facilities").Property(f => f.Version).IsConcurrencyToken();
+         modelBuilder.Entity<FacilityService>().ToTable("facility_services").HasKey(f => new { f.FacilityId, f.ServiceId });
+ 
++        modelBuilder.Entity<Dependency>().ToTable("dependencies");
++        modelBuilder.Entity<PhysicalLink>().ToTable("physical_links");
++
+         // Column names follow the schema script: WorkspaceId becomes workspace_id.
+         foreach (var entity in modelBuilder.Model.GetEntityTypes())
+             foreach (var property in entity.GetProperties())
+diff --git a/src/Cirs.Web/Models/Infrastructure.cs b/src/Cirs.Web/Models/Infrastructure.cs
+index 975530f..ee9c551 100644
+--- a/src/Cirs.Web/Models/Infrastructure.cs
++++ b/src/Cirs.Web/Models/Infrastructure.cs
+@@ -78,3 +78,25 @@ public class FacilityService
+     public int Demand { get; set; }
+     public int Backup { get; set; }
+ }
++
++// A supplier gives some amount of one service to a consumer.
++public class Dependency
++{
++    public int Id { get; set; }
++    public int SupplierId { get; set; }
++    public int ConsumerId { get; set; }
++    public int ServiceId { get; set; }
++    public int Amount { get; set; }
++    public bool IsActive { get; set; } = true;
++}
++
++// A road or cable between two sites. It works in both directions.
++public class PhysicalLink
++{
++    public int Id { get; set; }
++    public int SiteAId { get; set; }
++    public int SiteBId { get; set; }
++    public int Distance { get; set; }
++    public int RepairCost { get; set; }
++    public bool IsOpen { get; set; } = true;
++}
+diff --git a/src/Cirs.Web/Program.cs b/src/Cirs.Web/Program.cs
+index b7b63d8..06aea00 100644
+--- a/src/Cirs.Web/Program.cs
++++ b/src/Cirs.Web/Program.cs
+@@ -42,6 +42,8 @@ try
+     builder.Services.AddSingleton<UserValidator>();
+     builder.Services.AddSingleton<FacilityValidator>();
+     builder.Services.AddScoped<WorkspaceService>();
++    builder.Services.AddSingleton<ConnectionValidator>();
++    builder.Services.AddScoped<ConnectionService>();
+ 
+     builder.Services
+         .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+diff --git a/src/Cirs.Web/Services/ConnectionService.cs b/src/Cirs.Web/Services/ConnectionService.cs
+new file mode 100644
+index 0000000..c59eeda
+--- /dev/null
++++ b/src/Cirs.Web/Services/ConnectionService.cs
+@@ -0,0 +1,166 @@
++using Cirs.Web.Data;
++using Cirs.Web.Models;
++using Cirs.Web.Validators;
++using Cirs.Web.ViewModels;
++using Microsoft.EntityFrameworkCore;
++
++namespace Cirs.Web.Services;
++
++// Database work for the two networks inside a workspace.
++public class ConnectionService
++{
++    private readonly AppDbContext _db;
++    private readonly ConnectionValidator _validator;
++
++    public ConnectionService(AppDbContext db, ConnectionValidator validator)
++    {
++        _db = db;
++        _validator = validator;
++    }
++
++    public async Task<ConnectionPage> PageAsync(int workspaceId, bool canEdit)
++    {
++        var workspace = await _db.Workspaces.FirstAsync(w => w.Id == workspaceId);
++        var facilities = await _db.Facilities.Where(f => f.WorkspaceId == workspaceId).OrderBy(f => f.Name).ToListAsync();
++        var ids = facilities.Select(f => f.Id).ToList();
++        var services = await _db.Services
++            .Where(s => s.WorkspaceId == null || s.WorkspaceId == workspaceId).OrderBy(s => s.Id).ToListAsync();
++        var amounts = await _db.FacilityServices.Where(a => ids.Contains(a.FacilityId)).ToListAsync();
++        var dependencies = await _db.Dependencies.Where(d => ids.Contains(d.SupplierId)).ToListAsync();
++        var links = await _db.PhysicalLinks.Where(l => ids.Contains(l.SiteAId)).ToListAsync();
++
++        string Name(int id) => facilities.First(f => f.Id == id).Name;
++        string ServiceName(int id) => services.First(s => s.Id == id).Name;
++        string List(IEnumerable<FacilityService> rows) => string.Join(", ", rows.Select(r => ServiceName(r.ServiceId)));
++
++        var sites = facilities.Select(f => new SiteOption(f.Id,
++            $"{f.Name} (supplies: {List(amounts.Where(a => a.FacilityId == f.Id && a.Supply > 0))}; " +
++            $"needs: {List(amounts.Where(a => a.FacilityId == f.Id && a.Demand > 0))})")).ToList();
++
++        return new ConnectionPage(workspace, canEdit, sites, services,
++            dependencies.Select(d => new DependencyRow(d.Id, Name(d.SupplierId), Name(d.ConsumerId),
++                ServiceName(d.ServiceId), d.Amount, d.IsActive)).ToList(),
++            links.Select(l => new LinkRow(l.Id, Name(l.SiteAId), Name(l.SiteBId), l.Distance, l.RepairCost, l.IsOpen)).ToList());
++    }
++
++    public async Task<FormValidationResult> AddDependencyAsync(int workspaceId, Dependency input)
++    {
++        if (!await BothInWorkspace(workspaceId, input.SupplierId, input.ConsumerId)) return Missing();
++
++        var supplier = await _db.FacilityServices
++            .FirstOrDefaultAsync(a => a.FacilityId == input.SupplierId && a.ServiceId == input.ServiceId);
++        var consumer = await _db.FacilityServices
++            .FirstOrDefaultAsync(a => a.FacilityId == input.ConsumerId && a.ServiceId == input.ServiceId);
++
++        var result = _validator.ValidateDependency(input, supplier, consumer);
++        if (!result.IsValid) return result;
++
++        if (await _db.Dependencies.AnyAsync(d => d.SupplierId == input.SupplierId
++                && d.ConsumerId == input.ConsumerId && d.ServiceId == input.ServiceId))
++        {
++            result.Add("", "That connection already exists. Edit it in the table instead.");
++            return result;
++        }
++
++        input.Id = 0;
++        _db.Dependencies.Add(input);
++        await _db.SaveChangesAsync();
++        return result;
++    }
++
++    public async Task<FormValidationResult> AddLinkAsync(int workspaceId, PhysicalLink input)
++    {
++        if (!await BothInWorkspace(workspaceId, input.SiteAId, input.SiteBId)) return Missing();
++
++        var result = _validator.ValidateLink(input);
++        if (!result.IsValid) return result;
++
++        // Always store the smaller id first, so A-B and B-A count as the same link.
++        (input.SiteAId, input.SiteBId) = (Math.Min(input.SiteAId, input.SiteBId), Math.Max(input.SiteAId, input.SiteBId));
++
++        if (await _db.PhysicalLinks.AnyAsync(l => l.SiteAId == input.SiteAId && l.SiteBId == input.SiteBId))
++        {
++            result.Add("", "Those two sites are already linked. Edit the link in the table instead.");
++            return result;
++        }
++
++        input.Id = 0;
++        _db.PhysicalLinks.Add(input);
++        await _db.SaveChangesAsync();
++        return result;
++    }
++
++    public async Task<FormValidationResult> UpdateDependencyAsync(int workspaceId, int id, int amount, bool isActive)
++    {
++        var found = await FindDependency(workspaceId, id);
++        if (found == null) return Missing();
++
++        var result = new FormValidationResult();
++        if (amount <= 0)
++        {
++            result.Add("", "Amount must be more than zero.");
++            return result;
++        }
++
++        found.Amount = amount;
++        found.IsActive = isActive;
++        await _db.SaveChangesAsync();
++        return result;
++    }
++
++    public async Task<FormValidationResult> UpdateLinkAsync(int workspaceId, int id, int distance, int repairCost, bool isOpen)
++    {
++        var found = await FindLink(workspaceId, id);
++        if (found == null) return Missing();
++
++        var result = _validator.ValidateLink(new PhysicalLink
++            { SiteAId = found.SiteAId, SiteBId = found.SiteBId, Distance = distance, RepairCost = repairCost });
++        if (!result.IsValid) return result;
++
++        found.Distance = distance;
++        found.RepairCost = repairCost;
++        found.IsOpen = isOpen;
++        await _db.SaveChangesAsync();
++        return result;
++    }
++
++    public async Task DeleteDependencyAsync(int workspaceId, int id)
++    {
++        var found = await FindDependency(workspaceId, id);
++        if (found == null) return;
++        _db.Dependencies.Remove(found);
++        await _db.SaveChangesAsync();
++    }
++
++    public async Task DeleteLinkAsync(int workspaceId, int id)
++    {
++        var found = await FindLink(workspaceId, id);
++        if (found == null) return;
++        _db.PhysicalLinks.Remove(found);
++        await _db.SaveChangesAsync();
++    }
++
++    // These two make sure an id from another workspace cannot be edited.
++    private async Task<Dependency?> FindDependency(int workspaceId, int id)
++    {
++        var found = await _db.Dependencies.FirstOrDefaultAsync(d => d.Id == id);
++        return found != null && await BothInWorkspace(workspaceId, found.SupplierId, found.ConsumerId) ? found : null;
++    }
++
++    private async Task<PhysicalLink?> FindLink(int workspaceId, int id)
++    {
++        var found = await _db.PhysicalLinks.FirstOrDefaultAsync(l => l.Id == id);
++        return found != null && await BothInWorkspace(workspaceId, found.SiteAId, found.SiteBId) ? found : null;
++    }
++
++    private async Task<bool> BothInWorkspace(int workspaceId, int a, int b) =>
++        await _db.Facilities.AnyAsync(f => f.Id == a && f.WorkspaceId == workspaceId) &&
++        await _db.Facilities.AnyAsync(f => f.Id == b && f.WorkspaceId == workspaceId);
++
++    private static FormValidationResult Missing()
++    {
++        var result = new FormValidationResult();
++        result.Add("", "That item is not in this workspace any more. Refresh the page.");
++        return result;
++    }
++}
+diff --git a/src/Cirs.Web/Services/WorkspaceService.cs b/src/Cirs.Web/Services/WorkspaceService.cs
+index 2929206..e638b69 100644
+--- a/src/Cirs.Web/Services/WorkspaceService.cs
++++ b/src/Cirs.Web/Services/WorkspaceService.cs
+@@ -131,6 +131,12 @@ public class WorkspaceService
+             return result;
+         }
+ 
++        if (form.Id != 0 && await BreaksConnections(form))
++        {
++            result.Add(nameof(form.Services), "A connection still uses a service you removed. Delete that connection first.");
++            return result;
++        }
++
+         var facility = new Facility { WorkspaceId = workspaceId };
+         if (form.Id != 0)
+         {
+@@ -188,6 +194,18 @@ public class WorkspaceService
+         await _db.SaveChangesAsync();
+     }
+ 
++    private async Task<bool> BreaksConnections(FacilityForm form)
++    {
++        var used = await _db.Dependencies
++            .Where(d => d.SupplierId == form.Id || d.ConsumerId == form.Id).ToListAsync();
++
++        return used.Any(d =>
++        {
++            var row = form.Services.FirstOrDefault(r => r.ServiceId == d.ServiceId);
++            return d.SupplierId == form.Id ? row == null || row.Supply == 0 : row == null || row.Demand == 0;
++        });
++    }
++
+     private Task<List<FacilityType>> TypesAsync(int workspaceId) => _db.FacilityTypes
+         .Where(t => t.WorkspaceId == null || t.WorkspaceId == workspaceId).OrderBy(t => t.Name).ToListAsync();
+ 
+diff --git a/src/Cirs.Web/Validators/ConnectionValidator.cs b/src/Cirs.Web/Validators/ConnectionValidator.cs
+new file mode 100644
+index 0000000..9cf5c45
+--- /dev/null
++++ b/src/Cirs.Web/Validators/ConnectionValidator.cs
+@@ -0,0 +1,26 @@
++using Cirs.Web.Models;
++
++namespace Cirs.Web.Validators;
++
++// Rules for dependencies and physical links. Errors are form level, shown at the top of the page.
++public class ConnectionValidator
++{
++    public FormValidationResult ValidateDependency(Dependency d, FacilityService? supplier, FacilityService? consumer)
++    {
++        var result = new FormValidationResult();
++        if (d.SupplierId == d.ConsumerId) result.Add("", "A facility cannot supply itself.");
++        if (supplier == null || supplier.Supply == 0) result.Add("", "The supplier does not supply that service.");
++        if (consumer == null || consumer.Demand == 0) result.Add("", "The consumer does not need that service.");
++        if (d.Amount <= 0) result.Add("", "Amount must be more than zero.");
++        return result;
++    }
++
++    public FormValidationResult ValidateLink(PhysicalLink link)
++    {
++        var result = new FormValidationResult();
++        if (link.SiteAId == link.SiteBId) result.Add("", "Choose two different sites.");
++        if (link.Distance <= 0) result.Add("", "Distance must be more than zero.");
++        if (link.RepairCost < 0) result.Add("", "Repair cost cannot be negative.");
++        return result;
++    }
++}
+diff --git a/src/Cirs.Web/ViewModels/ConnectionViewModels.cs b/src/Cirs.Web/ViewModels/ConnectionViewModels.cs
+new file mode 100644
+index 0000000..b462b53
+--- /dev/null
++++ b/src/Cirs.Web/ViewModels/ConnectionViewModels.cs
+@@ -0,0 +1,11 @@
++using Cirs.Web.Models;
++
++namespace Cirs.Web.ViewModels;
++
++public record SiteOption(int Id, string Label);
++public record DependencyRow(int Id, string Supplier, string Consumer, string Service, int Amount, bool IsActive);
++public record LinkRow(int Id, string SiteA, string SiteB, int Distance, int RepairCost, bool IsOpen);
++
++public record ConnectionPage(
++    Workspace Workspace, bool CanEdit, List<SiteOption> Sites, List<Service> Services,
++    List<DependencyRow> Dependencies, List<LinkRow> Links);
+diff --git a/src/Cirs.Web/Views/Connections/Index.cshtml b/src/Cirs.Web/Views/Connections/Index.cshtml
+new file mode 100644
+index 0000000..63c216f
+--- /dev/null
++++ b/src/Cirs.Web/Views/Connections/Index.cshtml
+@@ -0,0 +1,108 @@
++@model ConnectionPage
++@{
++    ViewData["Title"] = "Connections";
++    var id = Model.Workspace.Id;
++}
++
++<h1>@Model.Workspace.Name: connections</h1>
++<p><a asp-controller="Workspaces" asp-action="Details" asp-route-id="@id">Back to facilities</a></p>
++<partial name="_FormErrors" />
++
++<h2>Who supplies whom</h2>
++@if (Model.CanEdit)
++{
++    <form asp-action="AddDependency" asp-route-workspaceId="@id" method="post">
++        <div class="form-field"><label>Supplier <select name="SupplierId">
++            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
++        </select></label></div>
++        <div class="form-field"><label>Consumer <select name="ConsumerId">
++            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
++        </select></label></div>
++        <div class="form-field"><label>Service <select name="ServiceId">
++            @foreach (var service in Model.Services) { <option value="@service.Id">@service.Name (@service.Unit)</option> }
++        </select></label></div>
++        <div class="form-field"><label>Amount <input type="number" name="Amount" min="1" required /></label></div>
++        <input type="hidden" name="IsActive" value="true" />
++        <button type="submit" class="btn btn-primary">Add supply connection</button>
++    </form>
++}
++
++<div class="table-wrap">
++    <table class="data-table">
++        <tr><th>Supplier</th><th>Consumer</th><th>Service</th><th>Amount and state</th><th></th></tr>
++        @foreach (var row in Model.Dependencies)
++        {
++            <tr>
++                <td>@row.Supplier</td><td>@row.Consumer</td><td>@row.Service</td>
++                @if (Model.CanEdit)
++                {
++                    <td>
++                        <form asp-action="UpdateDependency" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
++                            <input type="number" name="amount" min="1" value="@row.Amount" aria-label="Amount" />
++                            <label><input type="checkbox" name="isActive" value="true" checked="@row.IsActive" /> Active</label>
++                            <button type="submit">Save</button>
++                        </form>
++                    </td>
++                    <td>
++                        <form asp-action="DeleteDependency" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
++                            <button type="submit">Delete</button>
++                        </form>
++                    </td>
++                }
++                else
++                {
++                    <td>@row.Amount, @(row.IsActive ? "active" : "inactive")</td><td></td>
++                }
++            </tr>
++        }
++    </table>
++</div>
++
++<h2>Roads and cables</h2>
++@if (Model.CanEdit)
++{
++    <form asp-action="AddLink" asp-route-workspaceId="@id" method="post">
++        <div class="form-field"><label>First site <select name="SiteAId">
++            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
++        </select></label></div>
++        <div class="form-field"><label>Second site <select name="SiteBId">
++            @foreach (var site in Model.Sites) { <option value="@site.Id">@site.Label</option> }
++        </select></label></div>
++        <div class="form-field"><label>Distance <input type="number" name="Distance" min="1" required /></label></div>
++        <div class="form-field"><label>Repair cost <input type="number" name="RepairCost" min="0" required /></label></div>
++        <input type="hidden" name="IsOpen" value="true" />
++        <button type="submit" class="btn btn-primary">Add physical link</button>
++    </form>
++}
++
++<div class="table-wrap">
++    <table class="data-table">
++        <tr><th>Between</th><th>And</th><th>Distance, repair cost and state</th><th></th></tr>
++        @foreach (var row in Model.Links)
++        {
++            <tr>
++                <td>@row.SiteA</td><td>@row.SiteB</td>
++                @if (Model.CanEdit)
++                {
++                    <td>
++                        <form asp-action="UpdateLink" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
++                            <input type="number" name="distance" min="1" value="@row.Distance" aria-label="Distance" />
++                            <input type="number" name="repairCost" min="0" value="@row.RepairCost" aria-label="Repair cost" />
++                            <label><input type="checkbox" name="isOpen" value="true" checked="@row.IsOpen" /> Open</label>
++                            <button type="submit">Save</button>
++                        </form>
++                    </td>
++                    <td>
++                        <form asp-action="DeleteLink" asp-route-workspaceId="@id" asp-route-itemId="@row.Id" method="post">
++                            <button type="submit">Delete</button>
++                        </form>
++                    </td>
++                }
++                else
++                {
++                    <td>@row.Distance, @row.RepairCost, @(row.IsOpen ? "open" : "closed")</td><td></td>
++                }
++            </tr>
++        }
++    </table>
++</div>
+diff --git a/src/Cirs.Web/Views/Workspaces/Details.cshtml b/src/Cirs.Web/Views/Workspaces/Details.cshtml
+index 49cafb3..94d7b90 100644
+--- a/src/Cirs.Web/Views/Workspaces/Details.cshtml
++++ b/src/Cirs.Web/Views/Workspaces/Details.cshtml
+@@ -2,6 +2,7 @@
+ @{ ViewData["Title"] = Model.Workspace.Name; }
+ 
+ <h1>@Model.Workspace.Name</h1>
++<p><a asp-controller="Connections" asp-action="Index" asp-route-workspaceId="@Model.Workspace.Id">Connections</a></p>
+ @if (Model.CanEdit)
+ {
+     <p><a class="button" asp-action="Facility" asp-route-workspaceId="@Model.Workspace.Id">Add facility</a></p>
+-- 
+2.43.0
+
