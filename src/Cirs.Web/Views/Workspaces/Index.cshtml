@@ -12,6 +12,6 @@
 <ul>
     @foreach (var workspace in Model)
     {
-        <li><a asp-action="Details" asp-route-id="@workspace.Id">@workspace.Name</a></li>
+        <li><a asp-controller="Editor" asp-action="Index" asp-route-workspaceId="@workspace.Id">@workspace.Name</a></li>
     }
 </ul>

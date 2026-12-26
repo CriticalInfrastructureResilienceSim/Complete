@@ -70,6 +70,14 @@ public class Facility
     public int Version { get; set; } = 1;
 }
 
+// Where a facility sits on the map.
+public class FacilityPosition
+{
+    public int FacilityId { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+}
+
 public class FacilityService
 {
     public int FacilityId { get; set; }

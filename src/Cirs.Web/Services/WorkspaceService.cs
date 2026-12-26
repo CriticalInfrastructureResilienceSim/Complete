@@ -133,7 +133,8 @@ public class WorkspaceService
 
         if (form.Id != 0 && await BreaksConnections(form))
         {
-            result.Add(nameof(form.Services), "A connection still uses a service you removed. Delete that connection first.");
+            result.Add(nameof(form.Services),
+                "Existing connections use a service you removed, or more than the new supply. Change the connections first.");
             return result;
         }
 
@@ -199,7 +200,11 @@ public class WorkspaceService
         var used = await _db.Dependencies
             .Where(d => d.SupplierId == form.Id || d.ConsumerId == form.Id).ToListAsync();
 
-        return used.Any(d =>
+        // Lowering a supply below what is already promised is not allowed either.
+        var overloaded = form.Services.Any(row =>
+            used.Where(d => d.SupplierId == form.Id && d.ServiceId == row.ServiceId).Sum(d => (long)d.Amount) > row.Supply);
+
+        return overloaded || used.Any(d =>
         {
             var row = form.Services.FirstOrDefault(r => r.ServiceId == d.ServiceId);
             return d.SupplierId == form.Id ? row == null || row.Supply == 0 : row == null || row.Demand == 0;

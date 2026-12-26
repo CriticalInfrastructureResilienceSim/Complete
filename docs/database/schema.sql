@@ -176,3 +176,13 @@ INSERT IGNORE INTO facility_type_services (facility_type_id, service_id, supply,
   (10, 1, 0, 20, 0),
   (10, 2, 0, 25, 0),
   (10, 3, 0, 4, 0);
+
+CREATE TABLE IF NOT EXISTS facility_positions (
+  facility_id INT NOT NULL PRIMARY KEY,
+  x INT NOT NULL,
+  y INT NOT NULL,
+  FOREIGN KEY (facility_id) REFERENCES facilities(id) ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+-- Treatment plants and pumping stations no longer need water to make water, which could never start.
+UPDATE facility_type_services SET demand = 0 WHERE facility_type_id IN (4, 5) AND service_id = 2;

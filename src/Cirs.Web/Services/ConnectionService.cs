@@ -63,6 +63,8 @@ public class ConnectionService
         }
 
         input.Id = 0;
+        if (!await CheckSupply(result, supplier!, input.Amount, 0)) return result;
+
         _db.Dependencies.Add(input);
         await _db.SaveChangesAsync();
         return result;
@@ -102,6 +104,10 @@ public class ConnectionService
             return result;
         }
 
+        var supplier = await _db.FacilityServices
+            .FirstOrDefaultAsync(a => a.FacilityId == found.SupplierId && a.ServiceId == found.ServiceId);
+        if (supplier == null || !await CheckSupply(result, supplier, amount, found.Id)) return result;
+
         found.Amount = amount;
         found.IsActive = isActive;
         await _db.SaveChangesAsync();
@@ -138,6 +144,20 @@ public class ConnectionService
         if (found == null) return;
         _db.PhysicalLinks.Remove(found);
         await _db.SaveChangesAsync();
+    }
+
+    // A supplier cannot promise more than it produces. Inactive connections still count,
+    // so switching one back on can never overload the supplier.
+    private async Task<bool> CheckSupply(FormValidationResult result, FacilityService supplier, int amount, int ignoreId)
+    {
+        var others = await _db.Dependencies
+            .Where(d => d.SupplierId == supplier.FacilityId && d.ServiceId == supplier.ServiceId && d.Id != ignoreId)
+            .ToListAsync();
+        long left = supplier.Supply - others.Sum(d => (long)d.Amount);
+        if (amount <= left) return true;
+
+        result.Add("", $"The supplier only has {Math.Max(0, left)} left of this service.");
+        return false;
     }
 
     // These two make sure an id from another workspace cannot be edited.

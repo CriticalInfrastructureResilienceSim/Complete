@@ -353,3 +353,37 @@ code { background: #eef2f8; padding: .1rem .4rem; border-radius: 4px; }
 .data-table th, .data-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #dbe2ee; }
 .data-table input[type="number"] { width: 6rem; padding: .35rem; }
 .form-field select { width: 100%; padding: .65rem; border: 1px solid #cdd6e6; border-radius: 10px; }
+
+/* Simulation page. Each state also shows its name, so colour is not the only signal. */
+.trigger-list { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-bottom: .75rem; }
+.wave-controls { display: flex; align-items: center; gap: 1rem; margin: 1.25rem 0 .75rem; }
+.network { color: #1f2a44; }
+.network line { stroke: #7b879f; stroke-width: 1.5; }
+.network marker path { fill: #7b879f; }
+.network text { fill: #1f2a44; font-size: 13px; }
+.network .node-name { font-weight: 600; }
+.node rect { fill: #e3f4e8; stroke: #2f8f4e; stroke-width: 2; }
+.node[data-state="BackupActive"] rect { fill: #e4eefc; stroke: #2c6bc9; }
+.node[data-state="Degraded"] rect { fill: #fdf1d6; stroke: #b7791f; }
+.node[data-state="Failed"] rect { fill: #fbe3e3; stroke: #c53030; }
+
+/* Map screen */
+.editor { width: 96vw; margin-left: calc(50% - 48vw); }
+.editor .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .5rem; }
+.columns { display: grid; grid-template-columns: 180px 1fr 260px; gap: .75rem; height: 72vh; }
+.columns aside { overflow-y: auto; }
+#palette button { display: block; width: 100%; margin-bottom: .4rem; padding: .5rem; cursor: grab; text-align: left; }
+.canvas { overflow: auto; border: 1px solid #cdd6e6; border-radius: 10px; background: #fafbfd; }
+#map { touch-action: none; user-select: none; color: #1f2a44; }
+#map text { fill: #1f2a44; font-size: 13px; }
+#map .node { cursor: move; }
+#map .node.selected rect { stroke-width: 4; }
+#map .node[data-state=""] rect { fill: #fff; stroke: #56688a; }
+#map .handle { fill: #2c6bc9; cursor: crosshair; }
+#map .link { stroke: #7b879f; stroke-width: 3; cursor: pointer; }
+#map .link.power { stroke: #b8860b; }
+#map .link.water { stroke: #1f78b4; }
+#map marker path { fill: #56688a; }
+#panel label { display: block; margin-bottom: .4rem; }
+#panel input:not([type=checkbox]) { display: block; width: 100%; padding: .3rem; }
+@media (max-width: 800px) { .columns { grid-template-columns: 1fr; height: auto; } .canvas { height: 60vh; } }

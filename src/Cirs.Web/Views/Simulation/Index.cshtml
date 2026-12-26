@@ -1,0 +1,67 @@
+@using System.Text.Encodings.Web
+@using System.Text.Json
+@model SimulationPage
+@inject HtmlEncoder Encoder
+@{
+    ViewData["Title"] = "Simulate";
+    var id = Model.Workspace.Id;
+
+    // Razor treats a <text> tag as its own syntax, so SVG text is written out by hand.
+    Microsoft.AspNetCore.Html.IHtmlContent SvgText(int x, int y, string css, string value) =>
+        Html.Raw($"<text x=\"{x}\" y=\"{y}\" class=\"{css}\">{Encoder.Encode(value)}</text>");
+}
+
+<h1>@Model.Workspace.Name: simulate a failure</h1>
+<p><a asp-controller="Workspaces" asp-action="Details" asp-route-id="@id">Back to facilities</a></p>
+
+<form method="get" asp-action="Index">
+    <input type="hidden" name="workspaceId" value="@id" />
+    <fieldset class="trigger-list">
+        <legend>Switch off</legend>
+        @foreach (var option in Model.Options)
+        {
+            <label><input type="checkbox" name="off" value="@option.Id" checked="@option.Chosen" /> @option.Name</label>
+        }
+    </fieldset>
+    <button type="submit" class="btn btn-primary">Run</button>
+</form>
+
+@if (Model.Frames.Count > 0)
+{
+    <div class="wave-controls">
+        <button type="button" id="previous">Previous</button>
+        <strong id="wave-title" aria-live="polite"></strong>
+        <button type="button" id="next">Next</button>
+    </div>
+}
+
+<div class="table-wrap">
+    <svg class="network" width="@Model.Width" height="@Model.Height" viewBox="0 0 @Model.Width @Model.Height">
+        <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0 L10 5 L0 10 z" />
+            </marker>
+        </defs>
+        @foreach (var line in Model.Lines)
+        {
+            <line x1="@line.X1" y1="@line.Y1" x2="@line.X2" y2="@line.Y2" marker-end="url(#arrow)"><title>@line.Label</title></line>
+        }
+        @foreach (var node in Model.Nodes)
+        {
+            <g class="node" data-state="@node.State">
+                <rect x="@node.X" y="@node.Y" width="160" height="56" rx="10" />
+                @SvgText(node.X + 10, node.Y + 22, "node-name", node.Name)
+                @SvgText(node.X + 10, node.Y + 44, "node-state", node.State)
+            </g>
+        }
+    </svg>
+</div>
+
+@if (Model.Frames.Count > 0)
+{
+    <p><strong>Waiting to be checked:</strong> <span id="waiting"></span></p>
+    <h2>What changed, and why</h2>
+    <ul id="changes"></ul>
+    <div id="frames" data-frames="@JsonSerializer.Serialize(Model.Frames)"></div>
+    <script src="~/js/simulate.js" asp-append-version="true"></script>
+}

@@ -44,6 +44,7 @@ try
     builder.Services.AddScoped<WorkspaceService>();
     builder.Services.AddSingleton<ConnectionValidator>();
     builder.Services.AddScoped<ConnectionService>();
+    builder.Services.AddScoped<SimulationService>();
 
     builder.Services
         .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

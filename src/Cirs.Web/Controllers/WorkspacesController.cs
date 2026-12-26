@@ -42,7 +42,7 @@ public class WorkspacesController : Controller
 
         var id = await _workspaces.CreateAsync(name!, UserId);
         _logger.CrudAction("Workspace", "Create", id, UserName);
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction("Index", "Editor", new { workspaceId = id });
     }
 
     [HttpGet]

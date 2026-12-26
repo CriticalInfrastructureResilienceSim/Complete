@@ -23,6 +23,8 @@ public class AppDbContext : DbContext
     public DbSet<Dependency> Dependencies => Set<Dependency>();
     public DbSet<PhysicalLink> PhysicalLinks => Set<PhysicalLink>();
 
+    public DbSet<FacilityPosition> FacilityPositions => Set<FacilityPosition>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Table and column names are spelled out so they match docs/database/schema.sql exactly.
@@ -56,6 +58,8 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Dependency>().ToTable("dependencies");
         modelBuilder.Entity<PhysicalLink>().ToTable("physical_links");
+
+        modelBuilder.Entity<FacilityPosition>().ToTable("facility_positions").HasKey(p => p.FacilityId);
 
         // Column names follow the schema script: WorkspaceId becomes workspace_id.
         foreach (var entity in modelBuilder.Model.GetEntityTypes())

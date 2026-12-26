@@ -1,0 +1,21 @@
+@model int
+@{ ViewData["Title"] = "Map"; }
+
+<div class="editor" id="editor" data-workspace="@Model">
+    @Html.AntiForgeryToken()
+    <div class="bar">
+        <a asp-controller="Workspaces" asp-action="Index">All workspaces</a>
+        <button type="button" id="run" disabled>Run outage</button>
+        <button type="button" id="previous" hidden>Previous</button>
+        <strong id="wave"></strong>
+        <button type="button" id="next" hidden>Next</button>
+        <button type="button" id="reset" hidden>Back to editing</button>
+        <span id="message" role="status"></span>
+    </div>
+    <div class="columns">
+        <aside id="palette"><h3>Drag onto the map</h3></aside>
+        <div class="canvas"><svg id="map" width="1600" height="1000"></svg></div>
+        <aside id="panel"></aside>
+    </div>
+</div>
+<script src="~/js/editor.js" asp-append-version="true"></script>

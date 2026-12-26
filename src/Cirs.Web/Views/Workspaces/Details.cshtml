@@ -2,7 +2,8 @@
 @{ ViewData["Title"] = Model.Workspace.Name; }
 
 <h1>@Model.Workspace.Name</h1>
-<p><a asp-controller="Connections" asp-action="Index" asp-route-workspaceId="@Model.Workspace.Id">Connections</a></p>
+<p><a asp-controller="Connections" asp-action="Index" asp-route-workspaceId="@Model.Workspace.Id">Connections</a>
+    | <a asp-controller="Simulation" asp-action="Index" asp-route-workspaceId="@Model.Workspace.Id">Simulate a failure</a></p>
 @if (Model.CanEdit)
 {
     <p><a class="button" asp-action="Facility" asp-route-workspaceId="@Model.Workspace.Id">Add facility</a></p>
